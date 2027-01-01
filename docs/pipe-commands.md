@@ -1698,7 +1698,7 @@ Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
 | `lines` | array | The statements, in the order they are stored. |
 | `lines[].at` / `op` / `text` | int / string / string | Offset, opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
 | `lines[].target` | int | Present for a jump or a push: the offset it names. |
-| `lines[].calls[]` | array | Present when it calls: `name`; `func_addr` unless the call is by name (which function runs then depends on the object); `entry` when the first argument is an integer constant (an event's start in the event graph). |
+| `lines[].calls[]` | array | Present when it calls: `name`; `func_addr` unless the call is by name (which function runs then depends on the object; an event's call into its own event graph has it all the same); `entry` when the first argument is an integer constant (an event's start in the event graph). |
 | `lines[].events` | array of int | Present in an event graph, on a statement that an event reaches: those events, as indices into `entries`. When `complete` is `false`, what reaches a statement is not known, and no line has the key. |
 
 **Errors and notes**

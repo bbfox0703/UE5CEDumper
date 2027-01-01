@@ -7156,15 +7156,25 @@ static ScriptRead ReadScript(uintptr_t funcAddr, std::vector<uint8_t>& out) {
     return Macht::ReadBytesSafe(data, out.data(), out.size()) ? ScriptRead::Read : ScriptRead::Unreadable;
 }
 
+// A name in the bytecode (FScriptName: the index, the index it is shown with, the number), as the engine shows it.
+static std::string ScriptNameText(const uint8_t* scriptName) {
+    int32_t index = 0, shown = 0, number = 0;
+    memcpy(&index, scriptName, 4);
+    memcpy(&shown, scriptName + 4, 4);
+    memcpy(&number, scriptName + 8, 4);
+    return Serie::GetString(Serie::TextIndex(index, shown), number);
+}
+
 // --- Blueprint ubergraph entry-offset table ---
 //
 // Every BP event compiles into the single ExecuteUbergraph_<BP> function; each
 // event's stub UFunction calls it with an int "entry offset" into the bytecode:
 //   EX_(Local)FinalFunction <ExecuteUbergraph* 8B> EX_IntConst <entryOffset 4B> ...
-// We anchor on the ubergraph function's ADDRESS (zero false positives), verify
-// the preceding opcode is EX_LocalFinalFunction(0x46)/EX_FinalFunction(0x1C) and
-// the following byte is EX_IntConst(0x1D), then read the entry offset. Returns
-// (entryOffset, eventName) sorted ascending.
+// or, in a UE 4.18 game, by the function's name:
+//   EX_(Local)VirtualFunction <FScriptName 12B> EX_IntConst <entryOffset 4B> ...
+// We anchor on the ubergraph function's ADDRESS or NAME and verify the opcode before it
+// and the EX_IntConst after it, then read the entry offset. Returns (entryOffset, eventName)
+// sorted ascending.
 static std::vector<std::pair<int32_t, std::string>>
 BuildUbergraphEntryTable(uintptr_t classAddr, uintptr_t ubergraphAddr) {
     std::vector<std::pair<int32_t, std::string>> table;
@@ -7172,6 +7182,9 @@ BuildUbergraphEntryTable(uintptr_t classAddr, uintptr_t ubergraphAddr) {
 
     uint8_t anchor[8];
     memcpy(anchor, &ubergraphAddr, sizeof(anchor));
+    const std::string graphName = Ubel::GetName(ubergraphAddr);
+    int32_t graphIndex = 0;
+    const bool named = !graphName.empty() && Macht::ReadSafe(ubergraphAddr + Grimoire::OFF_UOBJECT_NAME, graphIndex);
 
     std::vector<FunctionInfo> funcs = Ubel::WalkFunctions(classAddr);
     std::vector<uint8_t> buf;
@@ -7183,12 +7196,19 @@ BuildUbergraphEntryTable(uintptr_t classAddr, uintptr_t ubergraphAddr) {
         // p starts at 1 so buf[p-1] (the call opcode) is valid; need ptr(8) +
         // EX_IntConst(1) + int32(4) to follow.
         for (int32_t p = 1; p + 8 + 1 + 4 <= scriptNum; ++p) {
-            if (memcmp(buf.data() + p, anchor, 8) != 0) continue;
-            uint8_t op = buf[p - 1];
-            if (op != 0x46 && op != 0x1C) continue;   // EX_LocalFinalFunction / EX_FinalFunction
-            if (buf[p + 8] != 0x1D) continue;         // EX_IntConst
+            const uint8_t op = buf[p - 1];
+            int32_t arg = 0;   // where the call's first argument starts
+            if (op == Phrase::OpLocalFinalFunction || op == Phrase::OpFinalFunction) {
+                if (memcmp(buf.data() + p, anchor, 8) != 0) continue;
+                arg = p + 8;
+            } else if (named && (op == Phrase::OpLocalVirtualFunction || op == Phrase::OpVirtualFunction)) {
+                arg = p + Phrase::kScriptNameBytes;
+                if (arg + 1 + 4 > scriptNum || memcmp(buf.data() + p, &graphIndex, 4) != 0
+                    || ScriptNameText(buf.data() + p) != graphName) continue;
+            } else continue;
+            if (buf[arg] != Phrase::OpIntConst) continue;
             int32_t entryOffset = 0;
-            memcpy(&entryOffset, buf.data() + p + 9, 4);
+            memcpy(&entryOffset, buf.data() + arg + 1, 4);
             table.emplace_back(entryOffset, fi.name);
             break;  // one ubergraph entry per stub
         }
@@ -8005,13 +8025,7 @@ public:
             return type + "'" + path + "'";
         });
     }
-    std::string Name(const uint8_t* scriptName) override {
-        int32_t index = 0, shown = 0, number = 0;     // FScriptName
-        memcpy(&index, scriptName, 4);
-        memcpy(&shown, scriptName + 4, 4);
-        memcpy(&number, scriptName + 8, 4);
-        return Serie::GetString(Serie::TextIndex(index, shown), number);
-    }
+    std::string Name(const uint8_t* scriptName) override { return ScriptNameText(scriptName); }
 
 private:
     using Table = std::unordered_map<uint64_t, std::string>;
@@ -8070,6 +8084,12 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
         }
         ScriptLine line;
         line.code = Phrase::Write(script, i, names);
+        // A UE 4.18 event calls its graph by name. That name is the class's own, so the function is known all the same.
+        for (Phrase::Call& c : line.code.calls) {
+            if (c.func || c.name.rfind("ExecuteUbergraph", 0) != 0) continue;
+            for (const FunctionInfo& f : Ubel::WalkFunctions(Ubel::GetOuter(funcAddr)))
+                if (f.name == c.name) { c.func = f.address; break; }
+        }
         for (size_t e = 0; e < reached.size(); ++e)
             if (static_cast<size_t>(i) < reached[e].size() && reached[e][i]) line.events.push_back(static_cast<int32_t>(e));
         text += line.code.text.size();

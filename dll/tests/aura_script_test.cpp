@@ -160,6 +160,28 @@ static void Listing(const std::string& on) {
     check("SCR.08 ...and where" + on, bad.stopAt == 11 && !bad.complete);
 }
 
+// A UE 4.18 event calls its graph by name.
+static void ByName(const std::string& on) {
+    blk("an event that calls its graph by name");
+    const auto stub = [](const char* name, uint8_t op, uint32_t number, int32_t at) {
+        return Code().op(op).name(static_cast<uint32_t>(FName(name)), number).intc(at).op(OpEndFunctionParms).done();
+    };
+    Body(g.onHit, stub("ExecuteUbergraph_BP_Gear", OpVirtualFunction, 0, g.hit));
+    Body(g.onHeal, stub("ExecuteUbergraph_BP_Gear", OpLocalVirtualFunction, 0, g.heal));
+    Body(g.onIdle, stub("ExecuteUbergraph_BP_Gear", OpVirtualFunction, 3, g.idle));   // ..._2: another graph's
+    std::string s;
+    for (const auto& e : Aura::WalkFunctionScript(g.graph, 0, 9).entries) s += e.name + " ";
+    Same("SCR.40 its events" + on, s, "OnHit OnHeal ");
+    const auto hit = Aura::WalkFunctionScript(g.onHit, 0, 9);
+    check("SCR.41 the graph it calls" + on, hit.lines.size() == 3 && hit.lines[0].code.calls.size() == 1
+              && hit.lines[0].code.calls[0].func == g.graph && hit.lines[0].code.calls[0].entry == g.hit, Say(hit));
+    check("SCR.42 a graph this class does not have" + on,
+          Aura::WalkFunctionScript(g.onIdle, 0, 9).lines[0].code.calls[0].func == 0);
+    Body(g.onIdle, stub("Delay", OpVirtualFunction, 0, g.idle));
+    check("SCR.43 another function by name is not looked up" + on,
+          Aura::WalkFunctionScript(g.onIdle, 0, 9).lines[0].code.calls[0].func == 0);
+}
+
 static void Without(const std::string& on) {
     blk("a function with no bytecode says why");
     check("SCR.10 no body" + on, Aura::WalkFunctionScript(g.bare, 0, 9).method == "blueprint_no_script");
@@ -235,7 +257,7 @@ int main() {
     BuildWorld();
     for (const bool fprop : { true, false }) {
         const std::string on = fprop ? "" : " [U]";
-        for (void (*run)(const std::string&) : { Listing, Without, Properties, Xrefs }) {
+        for (void (*run)(const std::string&) : { Listing, ByName, Without, Properties, Xrefs }) {
             Build(fprop);
             run(on);
         }
