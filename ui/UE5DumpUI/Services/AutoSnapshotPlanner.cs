@@ -37,15 +37,19 @@ public static class AutoSnapshotPlanner
         return Math.Max(rounded, minGapSec);
     }
 
+    /// <summary>How many unusable captures in a row end a FixedCount run.</summary>
+    public const int MaxUnusableInARow = 3;
+
     /// <summary>Decide whether the loop should stop itself after a capture cycle.
-    /// <paramref name="autoCapturedCount"/> is the number of captures completed this
-    /// session (already incremented for the just-finished one).
+    /// <paramref name="autoCapturedCount"/> is the number of usable captures completed this
+    /// session (already incremented for the just-finished one), and
+    /// <paramref name="unusableInARow"/> how many unusable ones came since the last of them.
     /// <paramref name="lastSnapshotBytes"/> is the estimated size of the newest
     /// snapshot; <paramref name="quotaBytes"/> is the current byte quota (0 =
     /// unlimited).</summary>
     public static AutoStopReason EvaluatePostCapture(
         AutoSnapshotRetentionMode mode, int desiredCount, int autoCapturedCount,
-        long lastSnapshotBytes, long quotaBytes, bool adjustQuota)
+        long lastSnapshotBytes, long quotaBytes, bool adjustQuota, int unusableInARow = 0)
     {
         // The quota structurally can't retain more than one snapshot while the user
         // wants to keep several, and we're not allowed to grow it → no progress
@@ -56,6 +60,8 @@ public static class AutoSnapshotPlanner
 
         if (mode == AutoSnapshotRetentionMode.FixedCount && autoCapturedCount >= desiredCount)
             return AutoStopReason.ReachedCount;
+        if (mode == AutoSnapshotRetentionMode.FixedCount && unusableInARow >= MaxUnusableInARow)
+            return AutoStopReason.KeepsFailing;
 
         return AutoStopReason.None;
     }

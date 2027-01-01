@@ -1133,7 +1133,8 @@ public partial class SnapshotViewModel : ViewModelBase
             var arraysCutNote = arraysCut > 0 ? " — " + Res.Format("str.Snapshot.ArraysCut", arraysCut) : "";
             if (arraysCut > 0)
                 _log.Warn(Constants.LogCatView, $"Capture: {arraysCut:N0} object(s) hold more container elements than one object's budget");
-            outcome = (wasCapped || wasDiskLow) ? CaptureOutcome.Partial : CaptureOutcome.Success;
+            outcome = driftDetected || faultDetected ? CaptureOutcome.Unusable
+                    : wasCapped || wasDiskLow ? CaptureOutcome.Partial : CaptureOutcome.Success;
             StatusText = $"Captured {objectCount:N0} objects, {fieldCount:N0} fields{driftNote}{faultNote}{arraysCutNote}{cappedNote}{diskLowNote}{evicted}";
             Label = "";
             await RefreshAsync();
@@ -1357,7 +1358,7 @@ public partial class SnapshotViewModel : ViewModelBase
     /// capture engine). Stops itself on completion, low disk, or capture failure.</summary>
     private async Task RunAutoLoopAsync(CancellationToken ct)
     {
-        int captured = 0;
+        int captured = 0, unusableInARow = 0;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -1396,8 +1397,9 @@ public partial class SnapshotViewModel : ViewModelBase
                         return;
                 }
 
-                // Success / Partial — a snapshot was written.
-                captured++;
+                // A snapshot was written. Only one the queries read counts. [AUTOSNAP-COUNTS-UNUSABLE]
+                if (outcome == CaptureOutcome.Unusable) unusableInARow++;
+                else { captured++; unusableInARow = 0; }
                 long lastBytes = NewestSnapshotBytes();
 
                 // Auto-grow the quota FIRST (so the byte eviction below won't drop
@@ -1413,7 +1415,13 @@ public partial class SnapshotViewModel : ViewModelBase
                 // Stop conditions: reached the fixed count, or the quota can only hold
                 // one snapshot while more are wanted (adjust off).
                 var stop = AutoSnapshotPlanner.EvaluatePostCapture(
-                    RetentionMode, AutoSnapshotCount, captured, lastBytes, QuotaBytes, AutoSnapshotAdjustQuota);
+                    RetentionMode, AutoSnapshotCount, captured, lastBytes, QuotaBytes, AutoSnapshotAdjustQuota, unusableInARow);
+                if (stop == AutoStopReason.KeepsFailing)
+                {
+                    AutoStatusText = Res.Format("str.Snapshot.Auto.KeepsFailing", unusableInARow, captured);
+                    StopAutoSnapshot();
+                    return;
+                }
                 if (stop == AutoStopReason.ReachedCount)
                 {
                     AutoStatusText = $"Auto done: captured {captured} snapshot(s).";
