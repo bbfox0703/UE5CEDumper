@@ -2731,6 +2731,7 @@ Calls a `UFunction` on a game object through the engine's `ProcessEvent`, with a
 | `func_name` | string | yes | Function name, looked up on the object's class, its superclasses, then the interfaces they implement. An exact-case match wins (most-derived class first); when none matches exactly, a case-insensitive match is used. |
 | `instance_addr` | hex string | one of `instance_addr` / `class_name` | The object to call the function on. Wins when both are sent. |
 | `class_name` | string | one of `instance_addr` / `class_name` | Pick the object by class name instead (see Instance selection). |
+| `class_path` | string | no | Sent with `class_name`: the class's full path as `list_all_functions` gives it in `class_path`. Two loaded classes can share a short name; with the path the object is of the class at that path or a subclass, and no partial name is tried. Not read when `instance_addr` is sent. No class there: `"No class is loaded at <path> -- nothing was invoked. Load the list again."` |
 | `params_hex` | string | no | Bytes copied to the start of the parameter buffer, as hex (even length, no spaces, no `0x`). Bytes beyond the buffer size are ignored. Leave the rest of the buffer to its default: zero. |
 | `parms_size` | int | no (default 0) | The parameter buffer size the client wants. The DLL reads the function's real parameter size itself and uses the LARGER of the two, so omitting it is safe. |
 | `str_params` | array of object | no | String INPUT parameters the DLL builds in the game's memory (see String parameters). |

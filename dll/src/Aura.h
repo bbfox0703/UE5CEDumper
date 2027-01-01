@@ -120,7 +120,8 @@ uintptr_t FindByNameOrPath(const std::string& query, bool* aborted = nullptr);
 // The UClass at a full object path ("/Script/Engine.Actor"), or 0 when nothing lives there or the object
 // that does is not a class. For a caller that needs a CLASS -- to ask what UFunctions it has -- and must
 // not guess one from an instance. [SEETHRU-PROBE-SUBSTRING]
-uintptr_t FindClassByPath(const std::string& classPath);
+// `aborted`, when given, is set if the look was cut short: a 0 then says nothing about the path.
+uintptr_t FindClassByPath(const std::string& classPath, bool* aborted = nullptr);
 
 // The first LIVE instance of the class named `className` or of any class derived from it; failing that,
 // the class-default object of THAT class; else 0. Case-insensitive, like FindInstancesByClass.
@@ -174,6 +175,11 @@ struct UserInstance {
     int32_t   scanned = 0;
 };
 UserInstance ResolveUserInstance(const std::string& className);
+
+// [INVOKE-CLASS-PATH-2027-01-01] The same pick for the class AT `classAddr`: two loaded classes can share a short name
+// (two Blueprints in two folders), and a name alone takes an object of whichever is met first. Nothing is matched by
+// name, so there is no partial-name pick either.
+UserInstance ResolveUserInstanceOf(uintptr_t classAddr);
 
 // [MAINWINDOW-NAVIGATE-EXACT-NAME] The object a UI opens or searches a path from (the pipe's find_live_instance): the
 // same derivation walk, never a template nor a destroyed object, the Debug Camera's own objects last -- with two

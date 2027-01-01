@@ -2305,6 +2305,7 @@ struct InstanceWalk {
     bool partialFallback;      // a name no deriving object answers to is matched as part of a class name
     bool preferExact = false;  // a live object of the named class itself before a subclass's met first
     bool skipGarbage = false;  // pass over a destroyed object GC has not collected yet
+    uintptr_t rootClass = 0;   // the class meant, by address; 0 = by name [INVOKE-CLASS-PATH-2027-01-01]
 };
 
 // [LOG-NOISE-CDO-POLL] 2026-12-11 Some callers ask the same question on every UI poll (the Debug Camera state read
@@ -2322,7 +2323,7 @@ constexpr int kAnswerSubclassOnly = -1;
 // `level` when the answer is new for this caller and question, Sein::Debug when it repeats the last one. Records it.
 static PickLogFn PickLogLevel(PickLogFn level, const InstanceWalk& how, const std::string& className, int answer,
                               uintptr_t obj) {
-    std::string key = std::string(how.who) + '\x1f' + className + '\x1f' + how.skipOuterOf;
+    std::string key = std::string(how.who) + '\x1f' + className + '\x1f' + how.skipOuterOf + '\x1f' + std::to_string(how.rootClass);
     std::lock_guard<std::mutex> lk(s_pickAnswerMu);
     const auto it = s_lastPickAnswer.find(key);
     if (it != s_lastPickAnswer.end()) {
@@ -2353,6 +2354,9 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
     if (className.empty()) return r;
     const std::string lowerQuery = LowerAscii(className);
     const std::string lowerSkip  = LowerAscii(how.skipOuterOf);
+    const auto isQueryClass = [&](uintptr_t c, const std::string& lowerName) {
+        return how.rootClass ? c == how.rootClass : lowerName == lowerQuery;
+    };
 
     // Per distinct UClass, one super-chain walk (bounded like ClassChainMatchesLower): does it derive from the query,
     // and was a class named `skipOuterOf` met strictly BEFORE the query's own level -- an object that IS such a class,
@@ -2368,7 +2372,7 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
         uintptr_t c = cls;
         for (int guard = 0; c && guard < 64; ++guard) {
             const std::string n = LowerAscii(Ubel::GetName(c));
-            if (n == lowerQuery) { v.derives = true; v.viaSkip = metSkip; v.exact = guard == 0; break; }
+            if (isQueryClass(c, n)) { v.derives = true; v.viaSkip = metSkip; v.exact = guard == 0; break; }
             if (!lowerSkip.empty() && n == lowerSkip) metSkip = true;
             uintptr_t super = 0;
             if (!Macht::ReadSafe(c + static_cast<uintptr_t>(DynOff::USTRUCT_SUPER), super) || !super || super == c)
@@ -2487,7 +2491,7 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
         if (isTemplate) {
             // A subclass's CDO derives too, and so does another class's default subobject; only the named class's own
             // default object may stand in.
-            if (isCdo && !cdo && LowerAscii(Ubel::GetName(cls)) == lowerQuery) { cdo = obj; cdoCls = cls; }
+            if (isCdo && !cdo && isQueryClass(cls, LowerAscii(Ubel::GetName(cls)))) { cdo = obj; cdoCls = cls; }
             continue;
         }
         // [MAINWINDOW-NAVIGATE-EXACT-NAME] [INVOKE-PICK-GARBAGE] A destroyed object stays in GObjects until the next
@@ -2640,6 +2644,13 @@ UserInstance ResolveUserInstance(const std::string& className) {
                                                     /*preferExact=*/false, /*skipGarbage=*/true });
 }
 
+UserInstance ResolveUserInstanceOf(uintptr_t classAddr) {
+    if (!classAddr) return {};
+    return WalkForInstance(Ubel::GetName(classAddr), InstanceWalk{ "ResolveUserInstanceOf", Grimoire::AURA_USERPICK_DCC_CLASS,
+                                                                   true, /*partialFallback=*/false, /*preferExact=*/false,
+                                                                   /*skipGarbage=*/true, classAddr });
+}
+
 UserInstance FindLiveInstanceOf(const std::string& className) {
     return WalkForInstance(className, InstanceWalk{ "FindLiveInstanceOf", Grimoire::AURA_USERPICK_DCC_CLASS, true,
                                                     /*partialFallback=*/false, /*preferExact=*/true,
@@ -2678,10 +2689,10 @@ LocalPcScan ScanForLocalPlayerController() {
     return out;
 }
 
-uintptr_t FindClassByPath(const std::string& classPath) {
+uintptr_t FindClassByPath(const std::string& classPath, bool* aborted) {
     // [SEETHRU-PROBE-SUBSTRING] FindByFullName, not FindByNameOrPath: that one falls back to a bare-FName match,
     // and a class the caller named by package must not be answered by whatever else shares its leaf name.
-    const uintptr_t obj = FindByFullName(classPath);
+    const uintptr_t obj = FindByFullName(classPath, aborted);
     if (!obj) {
         Sein::Warn("PIPE:find", "FindClassByPath '%s': nothing at that path", classPath.c_str());
         return 0;

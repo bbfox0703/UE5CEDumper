@@ -710,7 +710,8 @@ public sealed class InvokeParamDialog : Window
                 parmsSize: _parmsSize,
                 paramsHex: paramsHex,
                 stringParams: stringParams.Count > 0 ? stringParams : null,
-                expectClassAddr: target.ExpectClassAddr);
+                expectClassAddr: target.ExpectClassAddr,
+                classPath: target.ClassPath);
 
             // Display results
             ShowResult(result);
@@ -740,7 +741,7 @@ public sealed class InvokeParamDialog : Window
     /// there is nothing for it to protect. One opened on an object sends that address and its class check.</summary>
     internal static (string? InstanceAddr, string? ClassName, string? ExpectClassAddr, string? ClassPath) FireTarget(
         string instanceAddr, string className, string? expectClassAddr, string? classPath)
-        => string.IsNullOrEmpty(instanceAddr) ? (null, className, null, null) : (instanceAddr, null, expectClassAddr, null);
+        => string.IsNullOrEmpty(instanceAddr) ? (null, className, null, classPath) : (instanceAddr, null, expectClassAddr, null);
 
     /// <summary>[MAINWINDOW-INVOKE-LIMIT1-CDO] The header lines for a FIRE sent by class name: the outcome names the object
     /// the DLL picked, with the Console's note (the class-default, template and Debug Camera warnings fold into it, so

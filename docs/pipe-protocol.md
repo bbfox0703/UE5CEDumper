@@ -2345,6 +2345,11 @@ that path reports 0..-4 like a queued call. An `if_free` request never takes it 
                                    // class has is matched as part of a class name. Case-insensitive.
                                    // The same resolver as UE5_FindInstanceOfClass and the
                                    // mailbox's FIND_INSTANCE. [FINDINSTANCE-SUBSTRING-USERFACING]
+  "class_path": "/Game/A.BP_Player_C", // optional, with class_name (from build 3853): the class's full path as
+                                   // list_all_functions gives it. The object is then of the class at that
+                                   // path or a subclass, never of another class of the same name, and no
+                                   // partial name is tried. No class there: ok:false, "No class is loaded
+                                   // at …", nothing invoked. [INVOKE-CLASS-PATH-2027-01-01]
   "parms_size": 16,                // optional -- the DLL reads UFunction::ParmsSize
                                    // itself and uses the LARGER of the two. Omitting it
                                    // is safe as of build 3350; before that it defaulted

@@ -81,7 +81,6 @@ Wanted, not built.
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
 | `[COMMENT-NO-HISTORY-2026-11-18]` | LOW | Comments in .csproj, CMake and .md files beside the code were never swept for history; no gate covers them. | nothing | todo |
-| `[MAINWINDOW-INVOKE-LIMIT1-CDO]` | LOW | Invoking by short class name can hit the wrong one of two classes with the same name; a class_path key on invoke_function would close it. | nothing | todo |
 | `[COMMENT-INTEGRITY-2026-09-26]` | LOW | A per-module pass that checks comments against the code, and version tags on the 79 engine and CE line references. | nothing | todo |
 | `hand-maintained list of 8` | LOW | The CE Lua hygiene test feeds a hand-kept list of script generators, so Freeze, Invoke, Baked and others are not checked by it. | nothing | todo |
 | `[CLASSCACHE-FRONTED-2026-09-09]` | LOW | The bounded class cache sits behind an unbounded one, and no command forces a class layout to be read again. | nothing | todo |

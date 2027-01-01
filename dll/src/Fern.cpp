@@ -7431,6 +7431,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // ── invoke_function: Call ProcessEvent via pipe (bypasses CE executeCodeEx) ──
         if (cmd == Renge::CMD_INVOKE_FUNCTION) {
             std::string className   = request.value("class_name", "");
+            const std::string classPath = request.value("class_path", "");
             std::string funcName    = request.value("func_name", "");
             std::string instAddrStr = request.value("instance_addr", "");
             std::string paramsHex   = request.value("params_hex", "");
@@ -7458,7 +7459,17 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             } else if (!className.empty()) {
                 // The user-facing resolver (Aura.h). A cut-short walk is not "no instance": the Self-Test reads that
                 // text as the class being absent.
-                const Aura::UserInstance found = Aura::ResolveUserInstance(className);
+                // [INVOKE-CLASS-PATH-2027-01-01] With the path the class is that one or none, never another of its name.
+                uintptr_t pathClass = 0;
+                if (!classPath.empty()) {
+                    bool cut = false;
+                    pathClass = Aura::FindClassByPath(classPath, &cut);
+                    if (!pathClass)
+                        return Renge::MakeError(id, cut ? Renge::InstanceLookupCancelledText(className)
+                                                        : Renge::ClassPathNotFoundText(classPath)).dump();
+                }
+                const Aura::UserInstance found = pathClass ? Aura::ResolveUserInstanceOf(pathClass)
+                                                           : Aura::ResolveUserInstance(className);
                 if (found.pick == Aura::UserPick::Cancelled) {
                     return Renge::MakeError(id, Renge::InstanceLookupCancelledText(className)).dump();
                 }

@@ -1951,7 +1951,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                     className, funcName, inputParams, funcMatch.Parameters.ToList(), funcMatch.ParmsSize,
                     "", _dump, _engineState?.UEVersion ?? 0,
                     aobMaker: _aobMaker, platform: _platform,
-                    mode: Views.InvokeDialogMode.PipeInvoke);
+                    mode: Views.InvokeDialogMode.PipeInvoke, classPath: rowClassPath);
                 var result = await dialog.ShowDialog<string?>(owner);
                 StatusText = result == "ok"
                     ? $"exec {className}::{funcName} dialog closed"

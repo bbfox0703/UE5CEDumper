@@ -3823,6 +3823,9 @@ public sealed class DumpService : IDumpService
         if (!string.IsNullOrEmpty(className))
             req["class_name"] = className;
 
+        if (!string.IsNullOrEmpty(classPath))
+            req["class_path"] = classPath;
+
         if (parmsSize > 0)
             req["parms_size"] = parmsSize;
 
