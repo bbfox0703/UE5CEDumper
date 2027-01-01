@@ -1591,7 +1591,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 return;
             }
             await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
-            StatusText = r.Tier == 2
+            StatusText = r.Tier == TeleportCodes.TierNotThere ? TeleportCodes.NotThereText($"marker {slot + 1}")
+                : r.Tier == 2
                 ? $"Recalled to marker {slot + 1} (raw write — game may snap back)."
                 : $"Recalled to marker {slot + 1}.";
         }
@@ -1646,7 +1647,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 return;
             }
             await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
-            StatusText = r.Tier == 2
+            StatusText = r.Tier == TeleportCodes.TierNotThere ? TeleportCodes.NotThereText("the last position")
+                : r.Tier == 2
                 ? "Recalled to last position (raw write — game may snap back)."
                 : "Recalled to last position.";
         }
@@ -1674,7 +1676,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             }
             await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             string where = r.UsedCenter ? "screen center" : "cursor";
-            StatusText = r.Tier == 2
+            StatusText = r.Tier == TeleportCodes.TierNotThere ? TeleportCodes.NotThereText($"the {where}")
+                : r.Tier == 2
                 ? $"Teleported to {where} (raw write — game may snap back)."
                 : $"Teleported to {where}.";
         }
@@ -1754,7 +1757,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 return;
             }
             await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
-            StatusText = r.Tier == 2
+            StatusText = r.Tier == TeleportCodes.TierNotThere
+                ? TeleportCodes.NotThereText($"({t.X:0.0}, {t.Y:0.0}, {t.Z:0.0})")
+                : r.Tier == 2
                 ? $"Teleported to ({t.X:0.0}, {t.Y:0.0}, {t.Z:0.0}) (raw write)."
                 : $"Teleported to ({t.X:0.0}, {t.Y:0.0}, {t.Z:0.0}).";
         }
@@ -2790,9 +2795,17 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         await PrimeOneAsync(async () =>
             ApplyForegroundLockState(await _dump.GetForegroundLockAsync()), "foreground");
         await PrimeOneAsync(async () =>
-            ApplyFlyReadout(await _dump.FlyGetStateAsync()), "fly");
+        {
+            var fly = await _dump.FlyGetStateAsync();
+            TakeHeldFly(fly);
+            ApplyFlyReadout(fly);
+        }, "fly");
         await PrimeOneAsync(async () =>
-            ApplySeeThroughReadout(await _dump.SeeThroughGetStateAsync()), "seethrough");
+        {
+            var seeThrough = await _dump.SeeThroughGetStateAsync();
+            TakeHeldSeeThrough(seeThrough);
+            ApplySeeThroughReadout(seeThrough);
+        }, "seethrough");
         await PrimeOneAsync(async () =>
             ApplyMouseCursorState(await _dump.GetMouseCursorAsync()), "cursor");
         // [A4-STEALTH-PRIME] The Stealth hold survives a UI reconnect like every other hold.
@@ -3125,7 +3138,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     {
         if (!st.HasCmc)
         {
-            FlyCurrentText = "Current: unavailable (no CharacterMovement on this pawn)";
+            FlyCurrentText = $"Current: unavailable ({Helpers.FlyText.WhyNot(st.Code)})";
             ApplyFlyState(-1);
             // Dunste answers `active` whatever the pawn, and its worker flies the next pawn: the flight is not over.
             _flyActive = st.Active;
@@ -3136,12 +3149,45 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         FlyCurrentText = st.Active
             ? string.Format(CultureInfo.InvariantCulture,
                 "Flying at {0:0} uu/s (MovementMode = {1}{2}).", st.Speed, st.CurrentMode,
-                Helpers.FlyText.CollisionClause(st.Collision))
+                Helpers.FlyText.CollisionClause(st.Collision)) + FlyKeysClause(st.Preset)
             : st.CurrentMode == Helpers.FlyText.MoveFlying ? Helpers.FlyText.AlreadyFlying(st.CurrentMode, st.Collision)
             : string.Format(CultureInfo.InvariantCulture,
                 "Ready (MovementMode = {0}{1}). Toggle Fly ON to take off.", st.CurrentMode,
                 Helpers.FlyText.CollisionClause(st.Collision));
         ApplyFlyState(st.Active ? 1 : 0);
+    }
+
+    /// <summary>[FLY-CARD-IN-FORCE-2027-01-01] The keys Fly runs with, when the card shows others: another client chose them.
+    /// </summary>
+    private string FlyKeysClause(int preset)
+        => preset == FlyPresetIndex || preset < 0 || preset >= FlyPresets.Count ? ""
+            : " " + Helpers.AobMakerStatus.Say("str.TP.FlyKeysInForce", "Keys: {0}.", FlyPresets[preset]);
+
+    /// <summary>[FLY-CARD-IN-FORCE-2027-01-01] True while the cards' controls take what the DLL already runs with, which must
+    /// not be sent back to it.</summary>
+    private bool _takingHeldValues;
+
+    /// <summary>A Fly that outlived the last UI: its controls show what it runs with. Off, they keep what the user set
+    /// for the next one.</summary>
+    private void TakeHeldFly(FlyStatus st)
+    {
+        if (!st.Active) return;
+        _takingHeldValues = true;
+        try
+        {
+            if (st.Preset >= 0 && st.Preset < FlyPresets.Count) FlyPresetIndex = st.Preset;
+            if (st.Speed > 0) FlySpeed = st.Speed;
+            FlyNoclip = st.Noclip;
+        }
+        finally { _takingHeldValues = false; }
+    }
+
+    private void TakeHeldSeeThrough(SeeThroughStatus st)
+    {
+        if (!st.Active) return;
+        _takingHeldValues = true;
+        try { SeeThroughPierce = st.PierceCount; }
+        finally { _takingHeldValues = false; }
     }
 
     /// <summary>[FLY-REPORTS-WISH] The step between re-reads while the observed collision catches up.</summary>
@@ -3184,7 +3230,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             // that write is the only reason the pawn flies. The DLL leaves Active false
             // and returns FR_ERR_WRITE when it did not, and FlyStatus.State carries the code.
             StatusText = !st.HasCmc
-                ? "Fly could not engage (no CharacterMovement on this pawn)."
+                ? $"Fly could not engage ({Helpers.FlyText.WhyNot(st.Code)})."
                 : st.Active
                     ? $"✈ Fly ON ({Helpers.FlyText.ModeWord(FlyNoclip, seen.Collision)}) — {FlyPresets[Math.Clamp(FlyPresetIndex, 0, FlyPresets.Count - 1)]}."
                     : $"Fly did NOT engage (code {st.State}) — the pawn is still in MovementMode {st.CurrentMode}.";
@@ -3245,7 +3291,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             var st = await _dump.FlyGetStateAsync();
             ApplyFlyReadout(st);
             StatusText = st.HasCmc ? "Read fly state."
-                : "No CharacterMovement on the current pawn.";
+                : Helpers.FlyText.WhyNotLine(st.Code);
         }
         catch (Exception ex)
         {
@@ -3260,21 +3306,21 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// (otherwise it takes effect on the next enable).</summary>
     partial void OnFlySpeedChanged(double value)
     {
-        if (_flyActive && IsConnected)
+        if (_flyActive && IsConnected && !_takingHeldValues)
             _ = PushFlyConfigAsync(speed: value, preset: null, noclip: null);
     }
 
     /// <summary>Live preset change: push to the DLL (takes effect next tick).</summary>
     partial void OnFlyPresetIndexChanged(int value)
     {
-        if (IsConnected)
+        if (IsConnected && !_takingHeldValues)
             _ = PushFlyConfigAsync(speed: null, preset: value, noclip: null);
     }
 
     /// <summary>Live noclip toggle: push to the DLL (takes effect next tick).</summary>
     partial void OnFlyNoclipChanged(bool value)
     {
-        if (IsConnected)
+        if (IsConnected && !_takingHeldValues)
             _ = PushFlyConfigAsync(speed: null, preset: null, noclip: value);
     }
 
@@ -3379,6 +3425,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 ? "Active — hiding the occluder in front of your character."
                 : "Active — nothing blocking the view right now.")
             : "Active — waiting for a pawn/camera (menu / loading?).";
+        if (st.PierceCount != SeeThroughPierce)   // [FLY-CARD-IN-FORCE-2027-01-01] another client chose the depth
+            SeeThroughCurrentText += " " + Helpers.AobMakerStatus.Say("str.TP.SeeThroughDepthInForce", "Running at pierce depth {0}.",
+                st.PierceCount);
     }
 
     [RelayCommand]
@@ -3445,7 +3494,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     partial void OnSeeThroughPierceChanged(int value)
     {
         OnPropertyChanged(nameof(SeeThroughPierceValue));
-        if (_seeThroughActive && IsConnected)
+        if (_seeThroughActive && IsConnected && !_takingHeldValues)
             _ = PushSeeThroughPierceAsync(value);
     }
 
@@ -3889,7 +3938,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 return;
             }
             await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
-            StatusText = string.Format(CultureInfo.InvariantCulture,
+            StatusText = r.Tier == TeleportCodes.TierNotThere
+                ? TeleportCodes.NotThereText(string.Format(CultureInfo.InvariantCulture, "({0:0.0}, {1:0.0}, {2:0.0})",
+                    CoordX, CoordY, CoordZ))
+                : string.Format(CultureInfo.InvariantCulture,
                 r.Tier == 2
                     ? "Teleported to ({0:0.0}, {1:0.0}, {2:0.0}) (raw write — game may snap back)."
                     : "Teleported to ({0:0.0}, {1:0.0}, {2:0.0}).",
@@ -5081,7 +5133,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             var lift = CoordZTolerance != 0
                 ? $" (+{CoordPrecision.Text(CoordZTolerance)} uu Z tolerance)"
                 : "";
-            CoordStatus = r.Tier == 2
+            CoordStatus = r.Tier == TeleportCodes.TierNotThere ? TeleportCodes.NotThereText($"'{e.Label}'")
+                : r.Tier == 2
                 ? $"Teleported to '{e.Label}'{lift} (raw write — the game may snap back)."
                 : $"Teleported to '{e.Label}'{lift}.";
         }

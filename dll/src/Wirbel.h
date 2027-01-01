@@ -28,6 +28,7 @@ enum TeleportResult : int32_t {
     TP_ERR_MAP_MISMATCH  = -7,   // recall refused: marker saved on another map
     TP_ERR_NO_HIT        = -8,   // trace found no blocking hit
     TP_ERR_NO_CURSOR     = -9,   // mouse position unavailable, center fallback off
+    // 0 with a tier of 0: the calls ran and the pawn is not at the target, as the game put it back.
     TP_ERR_WRITE_FAILED  = -10,  // tier-2 raw write also failed
     // -11..-15 are skipped: the mailbox publishes its own codes there, in the same `result` field (Mimic.h).
     TP_ERR_PARENT_RELATIVE = -16,  // jump refused: the stored (BugIt, marker) or current (TP facing) pose came
@@ -211,7 +212,7 @@ int32_t GetPov(Pov& out);
 // current map differs from the marker's, unless force; refuses with
 // TP_ERR_PARENT_RELATIVE a marker saved from the parent-relative fallback, force
 // or not (RecallMarkerRefusal). A refusal moves neither the pawn nor the "last"
-// slot. tierOut (optional): 1 = invoke path (K2_SetActorLocation), 2 = raw-write
+// slot. tierOut (optional): 0 = not at the target although the calls ran, 1 = invoke path (K2_SetActorLocation), 2 = raw-write
 // fallback.
 [[nodiscard]] int32_t RecallMarker(int32_t slot, bool force, uint8_t* tierOut);
 

@@ -388,7 +388,7 @@ internal static class McpWriteTools
         "write_teleport", "Teleport",
         "Moves the player pawn to explicit world coordinates (and rotation, when given); read_pose gives where it is "
         + "now. Returns the pose it left in "
-        + "\"from\", to return to. Leaves the user's marker slots and \"Recall last\" alone. A point in the air or the "
+        + "\"from\", to return to. \"tier\" 0 means the calls ran and the pawn is not there: the game put it back. Leaves the user's marker slots and \"Recall last\" alone. A point in the air or the "
         + "void can kill the pawn; some games do not respawn it.",
         McpSchema.Object(("x", McpSchema.Number("World X."), true), ("y", McpSchema.Number("World Y."), true),
             ("z", McpSchema.Number("World Z."), true), ("pitch", McpSchema.Number("Pitch, degrees."), false),

@@ -28,7 +28,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
-| `[CSX-EMPTY-STRUCT-ROW-2027-01-01]` | LOW | A struct with no reflected members, inside another struct or a map value, leaves no row in an export. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye (not owned; last run on a free weekend) | todo |
 | `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe failed once under the full suite. Not the listing itself: it missed none of 4,485. | to fail again | todo |
@@ -44,7 +43,6 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
-| `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and a string-table text before UE 5.8. | a translated UE4 or UE 5.0-5.4 game | todo |
 | `[RESCAN-SPARSE-TABLE-2026-11-24]` | LOW | See the stricter object-list check refuse a layout on a real title and keep the right one; no title here logs it (UE 4.11 to 5.8 pass unchanged). | a user's log | register |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
 | `W3-XREF-CAP` | LOW | See a '200+' reference count in Property Search, on a field that more than 200 functions touch. | a Blueprint-heavy game in gameplay | todo |
@@ -53,7 +51,6 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 | `Phase 2 Edel — HALF VERIFIED` | LOW | Detect target has never been seen picking the enemy the player is locked on to and loading its attributes. | a lock-on action game (Jedi Fallen Order) | todo |
 | `was not run; the rig starts` | INFO | Set up the MCP server in Claude Code with ssh as its command and see that it connects and works; only the test rig started ssh so far. | a second PC or a local ssh server | register |
 | `Not run live: a proxy-loaded DLL` | LOW | Check that the elevated combinations also refuse remote pipe clients (a proxy-loaded DLL does). | an elevated game or UI | todo |
-| `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
 | `Snapshot capture too slow on huge games` | LOW | Time a snapshot capture on the original 433,000-object case after the parallel capture, larger chunk and noise-skip changes. | FINAL FANTASY VII REBIRTH | todo |
 | `[PEHOOK-2026-08-17]` | LOW | The table of ProcessEvent slots has no live witness for UE 5.2 and for its 4.12-4.14, 4.16, 4.21-4.22 and 4.26 rows; note the slot when such a game runs. | games on UE 5.2, 4.12-4.14, 4.16, 4.21, 4.22, 4.26 | register |
@@ -88,10 +85,8 @@ Wanted, not built.
 | `CE Lua AA Script activation hang` | LOW | Make a script that never reaches the mailbox show itself, for example by checking the injected helper again on connect. | Cheat Engine | todo |
 | `Camera/POV doesn't follow on hard-cooked games` | LOW | After a teleport on HD-2D titles the camera stays behind; no universal fix is known and a failed nudge can make it worse. | OCTOPATH TRAVELER | todo |
 | `two minor caveats remain` | LOW | On Titan Quest II cursor teleport cannot read the cursor, and the mesh snaps over only on the next move; both deferred. | Titan Quest II | todo |
-| `Edel.cpp had one round` | INFO | Hunt for more untested behaviour in Edel.cpp (target detection); it had one review round where Wirbel.cpp needed six. | nothing | todo |
 | `` Later, add a `code` to `MakeError` `` | INFO | Give the DLL error replies that the UI branches on a code field, so the UI no longer matches English text. | nothing | todo |
 | `re-point the corpus manifest at the D: archive` | INFO | The Palworld row of the corpus manifest still names the patched Steam copy instead of the archived binary. | nothing | todo |
-| `helper-delegating commands` | INFO | Four commands whose reply is built by a helper, get_pointers the largest, were never compared key by key with what the UI reads. | nothing | todo |
 | `request-param parity` | INFO | Build the two gates: every command and every request key the UI sends is read by the DLL; the rig needs its reader pattern widened first. | nothing | todo |
 | `only 4.26` | INFO | UE 4.26 is the one version without a symbolised monolithic sample for sparse delegates; redundancy, not a gap. | no host known | todo |
 | `[PDB-ORACLE-IDEAS-2026-12-24]` | - | Use the Everspace 2 PDB to check reflection offline, native analysis and Guess? types. | nothing | todo |
@@ -100,7 +95,6 @@ Wanted, not built.
 | `Exports the UI makes (CE XML, CT, CSX, SDK)` | - | Let the MCP server produce the exports the UI makes (CE XML, CT, CSX, SDK). | nothing | todo |
 | `Phase 2 — Font coverage probe` | - | A diagnostic that says whether a game's font covers a given set of characters. | nothing | todo |
 | `Sweep the 4,648-line hard core` | - | Read the production files that no audit after July has covered; derive the current list again first, since many have changed. | nothing | todo |
-| `50 outcome-shaped pipe fields` | - | Check that the outcome fields of pipe replies and the log lines with a count report the effect, not the attempt. | nothing | todo |
 | `Tier 3 (single-use knobs) remains deferred` | - | Name the remaining single-use numeric knobs in the DLL (startup delays, poll intervals, caps); deferred. | nothing | todo |
 | `deeper capture-memory fix` | - | Parse snapshot capture chunks with a streaming JSON reader if memory proves too high on very large games. | nothing | todo |
 | `rounding-mode` | - | Class Pivot has no rounding mode; it only matters if Pivot ever matches numeric values. | nothing | todo |

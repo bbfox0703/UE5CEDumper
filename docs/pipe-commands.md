@@ -4115,7 +4115,7 @@ Teleports the pawn to a saved marker, or to an explicit pose when `x`, `y` and `
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; a negative teleport code (see `teleport_get_pose`). |
-| `tier` | int | 1 = moved by the engine call, 2 = moved by the raw-write fallback (the game may snap back), 0 = nothing moved. |
+| `tier` | int | 1 = moved by the engine call, 2 = moved by the raw-write fallback (the game may snap back), 0 = the pawn is not at the target: nothing moved, or (`code` 0) the calls ran and the game put the pawn back. An attached pawn (on a mount, in a vehicle) that no setter moves gives `code` -4 or -5, never a raw write. |
 | `markerMap` | string | Only on `code` -7: the map the marker was saved on. |
 | `map` | string | Only on `code` -7: the current map. |
 
@@ -4141,7 +4141,7 @@ No keys beyond `id` and `cmd`.
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; -6 nothing has been saved yet; another negative teleport code (see `teleport_get_pose`). |
-| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = nothing moved. |
+| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = the pawn is not at the target: nothing moved, or (`code` 0) the game put it back. |
 
 **Errors and notes**
 - A jump whose starting pose could not be read in world coordinates does not update the slot, so it can be older than the most recent jump.
@@ -4218,7 +4218,7 @@ Teleports the pawn to the world point under the mouse cursor: it traces a ray fr
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; a negative teleport code (see `teleport_get_pose`), notably -8 no hit, -9 no cursor and fallback off. |
-| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = nothing moved. |
+| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = the pawn is not at the target: nothing moved, or (`code` 0) the game put it back. |
 | `usedCenter` | bool | The screen-center fallback was used. |
 | `hitX` / `hitY` / `hitZ` | number | Hit point without `zOffset`. Present only when `code` is 0. |
 
@@ -4243,7 +4243,7 @@ Moves the pawn along its facing direction by a distance (negative = backward). T
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; a negative teleport code (see `teleport_get_pose`); -16 = the current pose is parent-relative, nothing moved. |
-| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = nothing moved. |
+| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = the pawn is not at the target: nothing moved, or (`code` 0) the game put it back. |
 | `x` / `y` / `z` | number | Pose read after the move. Present only when `code` is 0 and the re-read worked. |
 | `pitch` / `yaw` / `roll` | number | Rotation read after the move. Same condition. |
 | `landing_unknown` | bool | Present (true) when `code` is 0 but the pose could not be re-read in world coordinates after the move. The move happened; the landing position is unknown. |

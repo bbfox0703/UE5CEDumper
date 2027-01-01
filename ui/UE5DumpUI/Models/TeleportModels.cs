@@ -561,6 +561,13 @@ public static class TeleportCodes
         "Refused: the position came from a parent-relative read (an attached pawn), not world coordinates — nothing " +
         "moved.");
 
+    /// <summary>The <c>tier</c> of a jump whose calls ran and whose pawn is not at the target.</summary>
+    internal const int TierNotThere = 0;
+    internal const string KeyNotThere = "str.TP.NotThere";
+    /// <summary>[TELEPORT-NOT-THERE-2027-01-01] The line for <see cref="TierNotThere"/>.</summary>
+    internal static string NotThereText(string target) => UE5DumpUI.Helpers.AobMakerStatus.Say(KeyNotThere,
+        "Not at {0}: the move ran, but the game put the pawn back.", target);
+
     public static string Describe(int code) => code switch
     {
         Ok           => "OK",

@@ -2683,7 +2683,7 @@ The nine `teleport_*` commands below, plus the mouse-cursor and movement-tuning 
 [pipe-commands.md](pipe-commands.md#59-teleport)). Non-zero `code` is still an
 `ok:true` response — the UI maps codes to user hints; `MakeError` is reserved
 for malformed requests. `tier`: 1 = engine invoke (clean), 2 = raw-write
-fallback (game may snap back). Codes (§8): 0 OK, -1 not-init, -2 no controller,
+fallback (game may snap back), 0 with code 0 = the game put the pawn back. Codes (§8): 0 OK, -1 not-init, -2 no controller,
 -3 no pawn, -4 reflection, -5 invoke-timeout, -6 empty marker, -7 map mismatch,
 -8 no hit, -9 no cursor, -10 write failed, -16 refused: the stored marker or the
 current pose (TP facing) came from a parent-relative read, nothing moved

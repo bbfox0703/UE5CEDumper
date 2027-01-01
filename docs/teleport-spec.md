@@ -247,7 +247,10 @@ falls back or degrades):
      rotation (root `RelativeRotation`, or `K2_GetActorRotation` when
      attached); a RECALL that falls back to this call takes the saved yaw only.
      A ControlRotation's pitch would tip the body over.
-   - Tier 2 fallback: raw-write `RelativeLocation` (engine-width respected).
+   - Tier 2 fallback: raw-write `RelativeLocation` (engine-width respected). Not for an attached pawn, whose
+     `RelativeLocation` is its offset from the parent: refused (-4 without a setter, -5 when none ran).
+   - Tier 0 with code 0: the calls ran and the pawn is not at the target, as the game put it back
+     `[TELEPORT-NOT-THERE-2027-01-01]`.
      Return code marks the degradation (see §8 result codes / `tier` field).
 2. **Rotation** (RECALL only) — invoke `AController::SetControlRotation`
    (BlueprintCallable on AController); fallback raw-write `ControlRotation`.
