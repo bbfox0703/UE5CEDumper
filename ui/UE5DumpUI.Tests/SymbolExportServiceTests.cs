@@ -51,21 +51,25 @@ public class SymbolExportServiceTests
         var json = SymbolExportService.GenerateX64dbgDatabase(symbols, "game.exe");
 
         Assert.Contains("\"labels\"", json);
-        Assert.Contains("\"module\": \"game.exe\"", json);
         Assert.Contains("\"text\": \"GObjects\"", json);
         Assert.Contains("\"text\": \"AActor\"", json);
         Assert.Contains("\"manual\": true", json);
     }
 
     [Fact]
-    public void GenerateX64dbg_UsesModuleRelativeAddresses()
+    public void GenerateX64dbg_NamesAnObjectByItsAbsoluteAddress()
     {
+        // Every symbol is a UObject, which lives on the heap: x64dbg keeps a label outside every module under an empty
+        // module name and the absolute address, and reads a hex value only with its "0x". [SYMEXPORT-X64DBG-HEAP]
         var symbols = CreateTestSymbols();
         var json = SymbolExportService.GenerateX64dbgDatabase(symbols, "game.exe");
 
-        // Module-relative address without "0x" prefix
-        Assert.Contains("\"address\": \"1A2B3C0\"", json);
-        Assert.Contains("\"address\": \"1A27348\"", json);
+        var labels = System.Text.Json.Nodes.JsonNode.Parse(json)!["labels"]!.AsArray();
+        Assert.Equal(symbols.Select(s => s.Address), labels.Select(l => (string?)l!["address"]));
+        Assert.All(labels, l => Assert.Equal("", (string?)l!["module"]));
+        var comments = System.Text.Json.Nodes.JsonNode.Parse(json)!["comments"]!.AsArray();
+        Assert.Equal("0x7FF612340000", (string?)comments[0]!["address"]);
+        Assert.All(comments, l => Assert.Equal("", (string?)l!["module"]));
     }
 
     [Fact]
@@ -118,11 +122,15 @@ public class SymbolExportServiceTests
     }
 
     [Fact]
-    public void GenerateGhidra_HasHeader()
+    public void GenerateGhidra_IsSymbolLinesAndNothingElse()
     {
-        var text = SymbolExportService.GenerateGhidraSymbols([]);
-        Assert.Contains("UE5CEDumper", text);
-        Assert.Contains("Ghidra", text);
+        // ImportSymbolsScript.py knows no comment: it takes every line's second word for an address and stops at the
+        // first that is none. [SYMEXPORT-GHIDRA-HEADER]
+        Assert.Equal("", SymbolExportService.GenerateGhidraSymbols([]));
+        var symbols = CreateTestSymbols();
+        var lines = SymbolExportService.GenerateGhidraSymbols(symbols).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(symbols.Count, lines.Length);
+        Assert.All(lines, l => Assert.Matches("^[^ ]+ 0x[0-9A-F]+ [fl]\r?$", l));
     }
 
     // --- IDA ---

@@ -1,5 +1,6 @@
 using System.IO;
 using UE5DumpUI;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 using UE5DumpUI.Services;
 using Xunit;
@@ -164,6 +165,61 @@ public class UiOptionsStoreTests : IDisposable
         var o = store.Load();
         Assert.True(o.ValueSearch.GameOnly);             // fell back to defaults
         Assert.Equal(50000, o.ValueSearch.MaxResults);
+    }
+
+    private string[] AsideCopies(UiOptionsStore store) =>
+        Directory.GetFiles(Path.GetDirectoryName(store.FilePath)!, "*.corrupt-*");
+
+    // [UIOPTIONS-FAILED-LOAD-OVERWRITE] The app saves its options as it closes: after a load that failed they are the
+    // defaults, and the user's own file must outlive that save.
+    [Fact]
+    public void Save_AfterADamagedFile_KeepsACopyOfIt()
+    {
+        var store = new UiOptionsStore(_platform);
+        File.WriteAllText(store.FilePath, "{ hand-edited ]]");
+        store.Save(store.Load());
+
+        Assert.Equal("{ hand-edited ]]", File.ReadAllText(Assert.Single(AsideCopies(store))));
+        Assert.True(store.Load().ValueSearch.GameOnly);
+        store.Save(new UiOptionsSettings());          // control: a good file is replaced without another copy
+        Assert.Single(AsideCopies(store));
+    }
+
+    [Fact]
+    public void Save_AfterALoadThatCouldNotOpenTheFile_KeepsACopyOfIt()
+    {
+        var store = new UiOptionsStore(_platform);
+        store.Save(new UiOptionsSettings { Main = { ArrayLimitExponent = 10 } });
+        var saved = File.ReadAllText(store.FilePath);
+        UiOptionsSettings loaded;
+        using (new FileStream(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+            loaded = store.Load();
+
+        store.Save(loaded);
+
+        Assert.Equal(saved, File.ReadAllText(Assert.Single(AsideCopies(store))));
+    }
+
+    [Fact]
+    public void Save_WhileTheUnreadFileIsStillHeld_LeavesItAlone()
+    {
+        var store = new UiOptionsStore(_platform);
+        store.Save(new UiOptionsSettings { Main = { ArrayLimitExponent = 10 } });
+        var saved = File.ReadAllText(store.FilePath);
+        using (new FileStream(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.Delete))
+            store.Save(store.Load());                 // cannot be copied, so it must not be replaced either
+        Assert.Equal(saved, File.ReadAllText(store.FilePath));
+    }
+
+    [Fact]
+    public void CopiesKeptAside_AreBounded()
+    {
+        var store = new UiOptionsStore(_platform);
+        for (int d = 1; d <= 6; d++) File.WriteAllText($"{store.FilePath}.corrupt-2020010{d}-000000000", "old");
+        File.WriteAllText(store.FilePath, "{ hand-edited ]]");
+        store.Save(store.Load());
+        Assert.Equal(AtomicFileHygiene.MaxCorruptCopies, AsideCopies(store).Length);
+        Assert.Contains(AsideCopies(store), p => File.ReadAllText(p) == "{ hand-edited ]]");
     }
 
     [Fact]

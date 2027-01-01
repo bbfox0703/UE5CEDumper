@@ -38,6 +38,18 @@ public class BugItGoParserTests
         Assert.Equal(3.5, t.Z, 3);
     }
 
+    [Theory]
+    [InlineData("1,2,3")]
+    [InlineData("BugItGo 1,2,3")]
+    [InlineData("1;2;3")]
+    [InlineData("1 , 2 , 3")]
+    [InlineData("1,\t2,\t3")]
+    public void Parses_three_numbers_whatever_separates_them(string input)
+    {
+        Assert.True(BugItGoParser.TryParse(input, out var t));
+        Assert.Equal((1.0, 2.0, 3.0, false), (t!.X, t.Y, t.Z, t.HasRotation));
+    }
+
     [Fact]
     public void Parses_full_bugloc_with_rotation()
     {
@@ -85,6 +97,13 @@ public class BugItGoParserTests
     [InlineData("1 2")]            // too few
     [InlineData("1 2 3 4")]       // wrong count (4)
     [InlineData("BugItGo a b c")] // non-numeric
+    // A comma inside a number [BUGITGO-DECIMAL-COMMA]: split at it, six tokens would read as a pose somewhere else.
+    [InlineData("123,4 -56,7 890,5")]
+    [InlineData("BugItGo 67,162.398 12,345.5 1,090.0")]
+    [InlineData("123,4; -56,7; 890,5")]
+    [InlineData("123,4, -56,7, 890,5")]
+    [InlineData("1,5 2 3")]
+    [InlineData("1,5 2")]
     [InlineData(null)]
     public void Rejects_garbage(string? input)
     {
