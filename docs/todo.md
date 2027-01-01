@@ -228,6 +228,8 @@ grep for here.
   - **Holds.** `[GODMODE-OFF-STRIPS-GAME-PROTECTION]` God Mode OFF, and the DLL's shutdown, made a pawn damageable that the
     game itself protected. OFF puts back what the hold changed; a second OFF, with nothing held, still forces it.
     `[LAUFEN-GRAVDIR-TYPE]` (hardening) a `GravityDirection` that is no FVector is refused, not written as one.
+  - **Seen on DumperTest (3858):** God Mode OFF and the derived search (`tools/verify/god_off_and_derived.py`), and the picker's
+    first list in the AOT build. The others rest on their tests.
 - ✅ **Three reviews of 2027-01-01, each finding checked by a second reader.** (1) `get_pointers`, `walk_instance`,
   `seethrough_get_state` and `fly_get_state`: every key the UI reads is sent under that name with a fitting type; the
   card findings above came from keys it reads and does not show. (2) The outcome fields of the pipe replies: two real

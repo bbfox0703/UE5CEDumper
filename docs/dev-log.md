@@ -29,6 +29,32 @@ builds ≤696 in
 
 -----
 
+## 2027-01-01 (build 3858) — God Mode OFF leaves the game's own protection, and the object picker finds every subclass
+
+Fourteen faults found by re-reading the files that no recent work had touched, and one guard `[COLDSWEEP-2027-01-01]`.
+
+- **God Mode OFF no longer makes a character damageable that the game itself protects**
+  `[GODMODE-OFF-STRIPS-GAME-PROTECTION]`. It puts back what God Mode changed, and the card says when the game's own
+  protection is still there. A second OFF forces it off.
+- **The object picker of the Invoke window lists objects of every subclass** `[INVOKE-PICKER-DERIVED]`. It compared class names, so
+  for `Character` it missed a `BP_Hero_C`. It says when the list is cut or was cancelled.
+- **A double-click on a header, a scroll bar or the empty part of a list no longer takes the selected row**
+  `[PICKER-DOUBLECLICK-OFF-ROW]`. Five windows did, and one of them injects into the process it takes.
+- **Snapshots:** the disk quota no longer deletes good captures because of space that is already free; a failed or cancelled
+  capture no longer takes a place among the ones to keep; a group search no longer takes two objects of one name for one;
+  the automatic count rises only for captures that worked, and it stops after three failures in a row.
+- **Symbol files load:** the x64dbg labels land at their addresses, and the Ghidra file starts with what its script reads.
+- **A pasted BugItGo with decimal commas is refused**; it became another place.
+- **UI options that could not be read are copied aside** before the next save writes over them.
+- **Clearing a game's AOB record keeps your own settings for that game**, and says when the delete failed.
+- A gravity direction that is not a vector is refused.
+- **Checked on a running game** (DumperTest, UE 5.4): God Mode ON and OFF, with and without the game's own protection; the
+  subclass search, and the picker itself in the AOT build, where `Actor` lists lights, fog and volumes. The rest is covered by
+  its tests and has not been tried by hand.
+- One test of Fly could fail because of its own timing, and did once in this build's run; the test is corrected, Fly is
+  unchanged.
+- UE5DumpUI.exe (AOT-trimmed) 68,264,448 bytes; UE5Dumper.dll 4,150,784 bytes.
+
 ## 2027-01-01 (build 3857) — A teleport that failed stays failed, and Recall last still knows the way back
 
 - **A teleport refused because the game did not answer no longer happens later** `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]`, for a
