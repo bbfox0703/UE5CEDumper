@@ -213,7 +213,7 @@ Index:
 
 - **5.1 Startup, scan state and diagnostics**: `init`, `scan_status`, `trigger_scan`, `rescan`, `rescan_status`, `apply_rescan`, `set_ue_version_override`, `set_invoke_timeout`, `get_pointers`, `get_offsets`, `set_packed_consts`, `resolve_game_engine`, `get_diagnostics`, `reset_diagnostics`, `pipe_clients`, `get_holds`
 - **5.2 Finding objects**: `get_object_count`, `get_object_list`, `get_object`, `find_object`, `search_objects`, `find_by_address`, `find_instances`, `find_live_instance`, `find_objects_with_outer`, `find_refs_to_uobject`, `get_related_objects`, `get_current_target`, `find_path_from_gworld`, `get_ce_pointer_info`, `begin_snapshot`, `snapshot_chunk`
-- **5.3 Classes, properties and functions**: `walk_class`, `walk_class_batch`, `list_classes`, `list_enums`, `walk_functions`, `list_all_functions`, `walk_function_props`, `get_function_code_addr`, `find_property_xrefs`, `find_functions_by_class`, `search_properties`, `search_properties_batch`, `detect_noise_classes`
+- **5.3 Classes, properties and functions**: `walk_class`, `walk_class_batch`, `list_classes`, `list_enums`, `walk_functions`, `list_all_functions`, `walk_function_props`, `walk_function_script`, `get_function_code_addr`, `find_property_xrefs`, `find_functions_by_class`, `search_properties`, `search_properties_batch`, `detect_noise_classes`
 - **5.4 Instances and memory**: `walk_instance`, `walk_instance_batch`, `walk_world`, `read_array_elements`, `walk_datatable_rows`, `read_mem`, `write_mem`, `watch`, `unwatch`
 - **5.5 Value scans and group scans**: `begin_value_scan`, `refine_value_scan`, `query_candidates`, `end_value_scan`, `begin_group_scan`, `refine_group_scan`, `query_group_candidates`, `query_group_slot_leaves`, `end_group_scan`
 - **5.6 Calling game functions**: `invoke_function`
@@ -1648,11 +1648,12 @@ disassembling native x64 code (heuristic) for a native one. Read-only.
 | `method` | string | `"bytecode"` (exact), `"disasm"` (native, heuristic), `"none"` (native but analysis unavailable), `"blueprint_no_script"` (script function with no usable bytecode: nothing analysed), `"bytecode_unreadable"` (bytecode did not read: nothing scanned). The last two are refusals, not "touches nothing". |
 | `unmapped` | int | Disasm: `[reg+off]` accesses matching no property. |
 | `budget_hit` | bool | Disasm: the instruction budget ran out; `props` is a prefix. |
+| `decoded` | bool | With `"bytecode"`: every statement was understood, so each read and write is exact. `false`: the bytes were scanned for the access opcodes instead. An older DLL does not send it. |
 | `props[].prop_addr` | hex string | Property. |
 | `props[].name` / `type` | string | Name and type, e.g. `FloatProperty`. |
 | `props[].occurrences` | int | Accesses. |
 | `props[].write_count` | int | Of those, writes. |
-| `props[].scope` | string | `instance`, `local`, `default`, `sparse`, `struct`, `frame`. |
+| `props[].scope` | string | `instance`, `local`, `default`, `sparse`, `struct`, `frame`, `constant` (the property itself as a value). |
 | `props[].offset` | int | Disasm: member offset; -1 otherwise. |
 | `props[].confidence` | string | Disasm: `"high"` (base proven `this`) or `"low"`; `""` for bytecode. |
 | `props[].write_sites` | array of hex string | Disasm, present when there are writes: the instructions that write the field. |
@@ -1661,11 +1662,50 @@ disassembling native x64 code (heuristic) for a native one. Read-only.
 | `props[].shared_offset` | int | Present when > 1: properties sharing this offset (packed bools); an access may be to any of them. |
 
 **Errors and notes**
-- `"Missing func_addr"`. Bytecode writes whose left side is wrapped (`Other.Field = x`) count as reads.
+- `"Missing func_addr"`. Assigning a struct's member or an array's element writes the struct or the array too. With
+  `decoded` false, a write whose left side is wrapped (`Other.Field = x`) counts as a read.
 
 **Example**
 ```json
 {"id": 22, "cmd": "walk_function_props", "func_addr": "0x1B2C3D40"}
+```
+
+### `walk_function_script`
+
+Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
+
+**Request**
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `func_addr` | hex string | yes | UFunction address. |
+| `first` | int | no (0) | Index of the first statement to send. |
+| `limit` | int | no (5000) | Most statements to send (1 to 20000). |
+
+**Response**
+
+| Key | Type | Meaning |
+|---|---|---|
+| `query_addr` | string | The request's `func_addr`, as sent. |
+| `func_name` / `owner_class` | string | The function, and the class it is declared in. |
+| `method` | string | `"bytecode"`, or why there is none: `"native"` (its code is machine code), `"blueprint_no_script"` (a script function with no body), `"bytecode_unreadable"`, `"none"` (its flags do not read). |
+| `script_bytes` | int | Bytecode size. |
+| `complete` | bool | Decoded to its end. |
+| `stop` / `stop_at` | string / int | Present when not complete: why it stopped and at which offset, e.g. `unknown byte 0xEE at 0x01F4`. The statements before it are sent. |
+| `odd_jumps` | int | Jumps that lead to no statement. Not 0: the bytecode was misread, and the text is not to be relied on. |
+| `total` / `first` / `truncated` | int / int / bool | Statements decoded; the index of `lines[0]`; whether more follow the last line. |
+| `entries[].at` / `name` | int / string | An event graph (`ExecuteUbergraph_*`): where each event starts. |
+| `lines[].at` / `op` / `text` | int / string / string | Offset, opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
+| `lines[].target` | int | Present for a jump or a push: the offset it names. |
+| `lines[].calls[]` | array | Present when it calls: `name`; `func_addr` unless the call is by name (which function runs then depends on the object); `entry` when the first argument is an integer constant (an event's start in the event graph). |
+| `lines[].events` | array of int | Present in an event graph: the events it can be reached from, as indices into `entries`. |
+
+**Errors and notes**
+- `"Missing func_addr"`. A byte that is no known opcode stops the listing; nothing after it is guessed.
+
+**Example**
+```json
+{"id": 22, "cmd": "walk_function_script", "func_addr": "0x1B2C3D40"}
 ```
 
 ### `get_function_code_addr`
@@ -1717,12 +1757,13 @@ bytecode and are never found here. Read-only; scans every function (30 s deadlin
 | `xrefs[].func_name` / `func_full` | string | Short and full name. |
 | `xrefs[].owner_class` / `owner_class_addr` | string / hex string | Owning class. |
 | `xrefs[].occurrences` | int | Accesses in the bytecode. An assignment and a context name their property once more ahead of the access; that is not counted. |
-| `xrefs[].write_count` | int | Of those, assignments (reads = occurrences - write_count; a wrapped assignment counts as a read). |
+| `xrefs[].write_count` | int | Of those, assignments (reads = occurrences - write_count). Assigning a struct's member or an array's element writes the struct or the array too. |
 | `xrefs[].kind` | string | `"instance"`, `"local"` or `"ref"`. |
-| `xrefs[].event` | string | Present for ubergraph functions: the Blueprint event(s) the reference falls under, comma-separated (best effort). |
+| `xrefs[].event` | string | Present for ubergraph functions: the Blueprint event(s) from whose start the reference can be reached, comma-separated. |
 
 **Errors and notes**
-- `"Missing prop_addr"`.
+- `"Missing prop_addr"`. A function whose bytecode is not understood to its end is scanned byte by byte instead: a wrapped
+  assignment (`Other.Field = x`) then counts as a read, and `event` is the event that starts nearest before the reference.
 
 **Example**
 ```json

@@ -93,7 +93,11 @@ struct Script {
     int32_t              oddJumps = 0;      // jumps whose target is no statement's start: a sign of a misread script
 
     bool Complete() const { return stop == Stop::None; }
-    // The statement that starts at this offset: an index into `statements`, -1 for none.
+    // Decoded to its end, and every jump in it leads to a statement: what it says can be relied on.
+    bool Sound() const { return Complete() && oddJumps == 0; }
+    // The statement whose bytes hold this offset, as an index into `statements`; -1 for none.
+    int32_t StatementHolding(int32_t offset) const;
+    // The one that starts at it; -1 for none.
     int32_t StatementAt(int32_t offset) const;
 };
 
@@ -119,10 +123,6 @@ std::vector<PropertyUse> PropertyUses(const Script& s);
 // For each statement, whether it can run once the script is entered at `entry`: jumps, the flow stack, and the points a
 // latent call names to go on from. Empty when the script was not decoded to its end or no statement starts there.
 std::vector<bool> Reached(const Script& s, int32_t entry);
-
-// The entry offset the first call of `func` is given as a constant; -1 for none. An event's own function runs its part
-// of the event graph by calling the graph's function this way.
-int32_t EntryPassedTo(const Script& s, uint64_t func);
 
 // ── text ─────────────────────────────────────────────────────────────────────
 

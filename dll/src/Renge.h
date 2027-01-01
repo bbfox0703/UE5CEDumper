@@ -54,6 +54,7 @@ constexpr const char* CMD_FIND_PROPERTY_XREFS = "find_property_xrefs";
 constexpr const char* CMD_FIND_FUNCTIONS_BY_CLASS = "find_functions_by_class";
 constexpr const char* CMD_GET_FUNCTION_CODE_ADDR = "get_function_code_addr";
 constexpr const char* CMD_WALK_FUNCTION_PROPS = "walk_function_props";
+constexpr const char* CMD_WALK_FUNCTION_SCRIPT = "walk_function_script";
 constexpr const char* CMD_GET_CE_PTR_INFO  = "get_ce_pointer_info";
 constexpr const char* CMD_GET_OFFSETS      = "get_offsets";
 constexpr const char* CMD_READ_ARRAY_ELEMS = "read_array_elements";

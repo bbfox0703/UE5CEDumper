@@ -129,10 +129,17 @@ Format Format::For(unsigned ueVersion) {
     return f;
 }
 
+int32_t Script::StatementHolding(int32_t offset) const {
+    auto it = std::upper_bound(statements.begin(), statements.end(), offset,
+                               [this](int32_t at, int32_t n) { return at < nodes[n].at; });
+    if (it == statements.begin()) return -1;
+    --it;
+    return offset < nodes[*it].end ? static_cast<int32_t>(it - statements.begin()) : -1;
+}
+
 int32_t Script::StatementAt(int32_t offset) const {
-    auto it = std::lower_bound(statements.begin(), statements.end(), offset,
-                               [this](int32_t n, int32_t at) { return nodes[n].at < at; });
-    return it != statements.end() && nodes[*it].at == offset ? static_cast<int32_t>(it - statements.begin()) : -1;
+    const int32_t i = StatementHolding(offset);
+    return i >= 0 && nodes[statements[i]].at == offset ? i : -1;
 }
 
 // ── decoding ─────────────────────────────────────────────────────────────────
@@ -532,18 +539,6 @@ std::vector<bool> Reached(const Script& s, int32_t entry) {
         if (!ends) go(i + 1);
     }
     return seen;
-}
-
-int32_t EntryPassedTo(const Script& s, uint64_t func) {
-    for (const Node& n : s.nodes) {
-        if ((n.op != OpFinalFunction && n.op != OpLocalFinalFunction) || n.ptr != func || n.first < 0) continue;
-        const Node& arg = s.nodes[n.first];
-        if (arg.op == OpIntConst) return static_cast<int32_t>(arg.num);
-        if (arg.op == OpIntZero) return 0;
-        if (arg.op == OpIntOne) return 1;
-        if (arg.op == OpIntConstByte) return static_cast<int32_t>(arg.num);
-    }
-    return -1;
 }
 
 // ── text ─────────────────────────────────────────────────────────────────────

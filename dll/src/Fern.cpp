@@ -6756,6 +6756,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Path 2 only: the disassembler hit its instruction budget, so `props`
             // is a prefix rather than the whole story.
             data["budget_hit"]   = res.budgetHit;
+            // Path 1 only: every statement was understood, so each read and write is exact.
+            if (res.method == "bytecode") data["decoded"] = res.decoded;
             json arr = json::array();
             for (const auto& r : res.refs) {
                 json rj;
@@ -6782,6 +6784,53 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 arr.push_back(rj);
             }
             data["props"] = arr;
+            return Renge::MakeResponse(id, data).dump();
+        }
+
+        // === walk_function_script: a Blueprint function's bytecode, one statement a line ===
+        if (cmd == Renge::CMD_WALK_FUNCTION_SCRIPT) {
+            std::string addrStr = request.value("func_addr", "");
+            if (addrStr.empty()) return Renge::MakeError(id, "Missing func_addr").dump();
+            const uintptr_t funcAddr = Renge::StrToAddr(addrStr);
+            const int32_t first = (std::max)(0, IntOf(request, "first", 0));
+            const int32_t limit = std::clamp(IntOf(request, "limit", 5000), 1, 20000);
+
+            const auto res = Aura::WalkFunctionScript(funcAddr, first, limit);
+
+            json data;
+            data["query_addr"]   = addrStr;
+            data["func_name"]    = Ubel::GetName(funcAddr);
+            data["owner_class"]  = Ubel::GetName(Ubel::GetOuter(funcAddr));
+            data["method"]       = res.method;
+            data["script_bytes"] = res.scriptBytes;
+            data["complete"]     = res.complete;
+            if (!res.stop.empty()) { data["stop"] = res.stop; data["stop_at"] = res.stopAt; }
+            data["odd_jumps"]    = res.oddJumps;
+            data["total"]        = res.total;
+            data["first"]        = res.first;
+            data["truncated"]    = res.truncated;
+            json entries = json::array();
+            for (const auto& e : res.entries) entries.push_back({ { "at", e.offset }, { "name", e.name } });
+            data["entries"] = entries;
+            json lines = json::array();
+            for (const auto& l : res.lines) {
+                const char* op = Phrase::OpName(l.code.op);
+                json lj = { { "at", l.code.at }, { "op", op ? op : "" }, { "text", l.code.text } };
+                if (l.code.target >= 0) lj["target"] = l.code.target;
+                if (!l.code.calls.empty()) {
+                    json calls = json::array();
+                    for (const auto& c : l.code.calls) {
+                        json cj = { { "name", c.name } };
+                        if (c.func) cj["func_addr"] = Renge::AddrToStr(static_cast<uintptr_t>(c.func));
+                        if (c.entry >= 0) cj["entry"] = c.entry;
+                        calls.push_back(std::move(cj));
+                    }
+                    lj["calls"] = std::move(calls);
+                }
+                if (!l.events.empty()) lj["events"] = l.events;   // indices into `entries`
+                lines.push_back(std::move(lj));
+            }
+            data["lines"] = std::move(lines);
             return Renge::MakeResponse(id, data).dump();
         }
 

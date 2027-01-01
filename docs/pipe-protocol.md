@@ -9,7 +9,7 @@ Format: JSON, newline-delimited (one message per `\n`)
 
 Direction: bidirectional — Request/Response + push Events (a watch's events go out with the watching connection's
 next reply since [PIPE-PER-PROCESS-2026-11-06] Stage C; see Push Events)
-Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
+Total commands: **109** — a DERIVED number, regenerate it, never hand-edit:
 `grep -c 'constexpr const char\* CMD' dll/src/Renge.h`. (It read 31 from build ~547 until
 2026-08-05, i.e. it was wrong by a factor of three for most of this project's life.)
 
@@ -159,6 +159,10 @@ Full contracts: [set_ue_version_override](pipe-commands.md#set_ue_version_overri
 // The properties one UFunction reads or writes: from its bytecode (script function) or by disassembling its
 // native code (heuristic).
 { "id": 20, "cmd": "walk_function_props", "func_addr": "0x1B2C3D40" }
+
+// A Blueprint function's bytecode, one statement a line: its text, its jump target, the functions it calls, and in an
+// event graph the events it can be reached from.
+{ "id": 20, "cmd": "walk_function_script", "func_addr": "0x1B2C3D40", "first": 0, "limit": 5000 }
 
 // A native UFunction's code entry (UFunction::Func), for CE's disassembler; func_addr is echoed as sent.
 { "id": 20, "cmd": "get_function_code_addr", "func_addr": "0x1B2C3D40" }

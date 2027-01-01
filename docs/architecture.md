@@ -78,14 +78,14 @@ UE5CEDumper/
 │       ├── Land.cpp / .h           ← SecondCopy — two copies of the dumper in one process: the later one shuts the
 │       │                             earlier down, takes the pipe and serves its CE mailbox; a copy that handed over
 │       │                             passes its export calls on
-│       ├── Fern.cpp / .h           ← PipeServer — Named pipe IPC server, JSON dispatch (108 commands)
+│       ├── Fern.cpp / .h           ← PipeServer — Named pipe IPC server, JSON dispatch (109 commands)
 │       └── Renge.h                 ← PipeProtocol — shared JSON command/field name constants
 │
 ├── docs/                           ← Documentation
 │   ├── architecture.md             ← This file
 │   ├── dev-log.md                  ← Running milestone log + capability matrix + gaps (read first)
 │   ├── dll-spec.md                 ← C++ header definitions, offset tables, CE Lua bridge
-│   ├── pipe-protocol.md            ← Named Pipe JSON IPC protocol (108 commands)
+│   ├── pipe-protocol.md            ← Named Pipe JSON IPC protocol (109 commands)
 │   ├── ui-spec.md                  ← Avalonia UI tech stack, component skeletons
 │   ├── export-formats.md           ← CE XML, CSX, SDK Header, USMAP export rules
 │   ├── technical-notes.md          ← UE version diffs, FField vs UProperty, FNamePool internals,

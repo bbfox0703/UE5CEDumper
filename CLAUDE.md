@@ -107,7 +107,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build.ps1" -Target UI
 
 # Run tests only
-# ⚠ -Target Test does NOT compile the whole DLL. It builds 27 test executables, and
+# ⚠ -Target Test does NOT compile the whole DLL. It builds 28 test executables, and
 #   **34 of the 34** dll/src .cpp files reach a test target: dll_core_test #includes
 #   Aura / Genau / Macht / Radar / Serie / Ubel / Denken / Flamme / Linie / Solitar into one TU,
 #   dll_helpers_test compiles Falsch, and grausam_window_test / sein_retention_test /
@@ -194,7 +194,7 @@ derive them, never hand-edit** (`tools/check_derived_counts.py` pins the ones wr
 |
 |   -- interfaces ------------------------------------
 |      +-- Frieren  (ExportAPI)     C ABI for CE Lua
-|      +-- Fern     (PipeServer)    JSON over named pipe; the live count is **108** commands
+|      +-- Fern     (PipeServer)    JSON over named pipe; the live count is **109** commands
 |      +-- Mimic    (Mailbox)       shared-memory command channel for CE Lua
 |      +-- Stark    (GameThreadDispatch)  MinHook ProcessEvent hook
 |      +-- Lugner   (Proxy)         version/dinput8/dxgi/winmm forwarders

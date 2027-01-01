@@ -1086,6 +1086,16 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(sense_stats_test)
     target_link_libraries(sense_stats_test PRIVATE Psapi)
 
+    # ---- aura_script_test: what the DLL says of a Blueprint function (Aura.cpp over Phrase.cpp), in the laid-out world
+    add_executable(aura_script_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/aura_script_test.cpp)
+    if(MSVC)
+        set_property(TARGET aura_script_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(aura_script_test PRIVATE /utf-8 /W3 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(aura_script_test)
+    target_link_libraries(aura_script_test PRIVATE ue5_testcore)
+
     # ---- phrase_script_test: Blueprint bytecode into statements (Phrase.cpp), over scripts written into the test -----
     add_executable(phrase_script_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/phrase_script_test.cpp

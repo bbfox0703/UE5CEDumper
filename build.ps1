@@ -1439,6 +1439,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # aura_script_test reads Blueprint functions of a laid-out class through Aura.cpp: their statements, the properties
+    # they use, the functions that use one, and the events behind them.
+    if (-not (Invoke-CppSelfTest -TargetName "aura_script_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # phrase_script_test reads Blueprint bytecode written into the test (Phrase.cpp): every opcode's operands per engine
     # version, the text, the properties a statement writes and reads, what runs after what, and where it stops.
     if (-not (Invoke-CppSelfTest -TargetName "phrase_script_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {

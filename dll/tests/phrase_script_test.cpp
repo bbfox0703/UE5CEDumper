@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../src/Phrase.h"
+#include "script_code.h"
 
 using namespace Phrase;
 
@@ -36,33 +37,6 @@ static void Eq(const char* label, long long got, long long want) {
     ++g_fail;
     std::printf("  FAIL: %s got %lld want %lld\n", label, got, want);
 }
-
-// A script under construction.
-struct Code {
-    std::vector<uint8_t> b;
-    int32_t at() const { return static_cast<int32_t>(b.size()); }
-    Code& op(uint8_t o) { b.push_back(o); return *this; }
-    template <class T> Code& raw(T v) {
-        const size_t n = b.size();
-        b.resize(n + sizeof(T));
-        std::memcpy(b.data() + n, &v, sizeof(T));
-        return *this;
-    }
-    Code& ptr(uint64_t p) { return raw<uint64_t>(p); }
-    Code& i32(int32_t v) { return raw(v); }
-    Code& name(uint32_t id, uint32_t number = 0) { return raw(id).raw(id).raw(number); }
-    Code& str(const char* s) { op(OpStringConst); while (*s) b.push_back(static_cast<uint8_t>(*s++)); b.push_back(0); return *this; }
-    Code& wstr(const wchar_t* s) { op(OpUnicodeStringConst); while (*s) raw(static_cast<uint16_t>(*s++)); raw<uint16_t>(0); return *this; }
-    Code& var(uint8_t o, uint64_t p) { return op(o).ptr(p); }
-    Code& self(uint64_t p) { return var(OpInstanceVariable, p); }
-    Code& local(uint64_t p) { return var(OpLocalVariable, p); }
-    Code& ctx(uint8_t o = OpContext) { return op(o); }           // then the object, then mid(), then the member
-    Code& mid(uint64_t p = 0) { return i32(99).ptr(p); }
-    Code& intc(int32_t v) { return op(OpIntConst).i32(v); }
-    Code& fl(float v) { return op(OpFloatConst).raw(v); }
-    Code& dbl(double v) { return op(OpDoubleConst).raw(v); }
-    Code& done() { return op(OpReturn).op(OpNothing).op(OpEndOfScript); }
-};
 
 // Addresses and what they are called.
 enum : uint64_t {
@@ -276,9 +250,6 @@ static void Calls() {
     Eq("C.05 the line", b.text, "ExecuteUbergraph_BP_Hero(1234)");
     Eq("C.06 a jump's target", Write(s, 2, f).target, 0);
     Eq("C.07 no target", b.target, -1);
-    Eq("C.08 what an event passes", EntryPassedTo(s, Graph), 1234);
-    Eq("C.09 a function that is not called", EntryPassedTo(s, Heal), -1);
-    Eq("C.10 its first argument is no constant", EntryPassedTo(s, Subtract), -1);
 }
 
 static void Uses() {
@@ -360,7 +331,12 @@ static void Flow() {
     Eq("F.03 the second, past its latent call", reach(eventB), "6 7 8 9 10 11 12 13");
     Eq("F.04 an entry that is no statement", reach(eventB + 1), "");
     Eq("F.05 the computed jump goes nowhere by itself", reach(0), "0");
+    Eq("F.08 the statement an offset is in", s.StatementHolding(shared + 3), 8);
+    Eq("F.09 its first byte", s.StatementHolding(shared), 8);
+    Eq("F.10 past the last one", s.StatementHolding(c.at()), -1);
+    Eq("F.11 before the first one", s.StatementHolding(-1), -1);
     put(patchJump, shared + 1);
+    Is("F.12 a script with an odd jump is not sound", s.Sound() && !Decode(c.b, Format::For(504)).Sound());
     Eq("F.06 a jump into a statement is counted", Decode(c.b, Format::For(504)).oddJumps, 1);
     c.b.resize(c.b.size() - 1);
     Is("F.07 a script with no end has no flow", Reached(Decode(c.b, Format::For(504)), eventA).empty());
