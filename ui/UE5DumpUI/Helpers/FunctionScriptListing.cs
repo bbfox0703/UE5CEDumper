@@ -9,6 +9,10 @@ namespace UE5DumpUI.Helpers;
 public sealed class FunctionScriptRow
 {
     public required int At { get; init; }
+
+    /// <summary>The statement's own offset, which is the same whether temporaries are inlined or not.</summary>
+    public required int Statement { get; init; }
+
     public required string Text { get; init; }
 
     /// <summary>The names of the events that reach this statement.</summary>
@@ -50,6 +54,7 @@ public static class FunctionScriptListing
             rows.Add(new FunctionScriptRow
             {
                 At = line.At,
+                Statement = line.Statement ?? line.At,
                 Text = line.Text,
                 Target = line.Target,
                 Calls = line.Calls,
@@ -63,7 +68,7 @@ public static class FunctionScriptListing
 
     private static FunctionScriptRow Label(FunctionScriptEntry e) => new()
     {
-        At = e.At, Text = Res.Format("str.Script.EventLabel", e.Name), Events = e.Name, IsLabel = true,
+        At = e.At, Statement = e.At, Text = Res.Format("str.Script.EventLabel", e.Name), Events = e.Name, IsLabel = true,
     };
 
     /// <summary>The rows that hold every keyword in their offset, statement or events: an event's name lists what that
@@ -81,8 +86,12 @@ public static class FunctionScriptListing
     public static string FieldFilter(string fieldName) => fieldName[(fieldName.LastIndexOf('.') + 1)..];
 
     /// <summary>The statement at an offset; for an offset inside a statement, that statement.</summary>
-    public static FunctionScriptRow? RowAt(IReadOnlyList<FunctionScriptRow> rows, int at)
-        => rows.LastOrDefault(r => !r.IsLabel && r.At <= at);
+    /// <param name="inlined">Some statements have no line. One is written into a line below it: the next one stands for
+    /// it.</param>
+    public static FunctionScriptRow? RowAt(IReadOnlyList<FunctionScriptRow> rows, int at, bool inlined = false)
+        => rows.FirstOrDefault(r => !r.IsLabel && (r.At == at || r.Statement == at))
+           ?? (inlined ? rows.FirstOrDefault(r => !r.IsLabel && r.At > at) : null)
+           ?? rows.LastOrDefault(r => !r.IsLabel && r.At <= at);
 
     /// <summary>What the status line says, and whether it is a warning: the listing is then not the whole function, or
     /// not to be relied on.</summary>

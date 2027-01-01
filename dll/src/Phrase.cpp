@@ -909,7 +909,8 @@ bool Commute(const Effect& a, const Effect& b, bool sharedFrame) {
 struct Atom {
     Effect   effect;
     uint64_t local = 0;          // it reads this local, and its value could stand here instead
-    bool     sometimes = false;  // in a branch that may not be taken
+    bool     sometimes = false;  // in a part that may not be evaluated
+    bool     changed   = false;  // the call it is an argument of may assign it
 };
 
 // A statement's steps, in the order its text is read: arguments from left to right and then the call, the right side of
@@ -935,7 +936,7 @@ public:
         case OpLetValueOnPersistentFrame: Children(n, 0); World(true); return;
         case OpContext: case OpContextFailSilent: case OpClassContext:
             Eval(n.first, ofContext);
-            Eval(s_.nodes[n.first].next, true);
+            Member(n, [&](int32_t member) { Eval(member, true); });
             return;
         case OpStructMemberContext: case OpInterfaceContext: Eval(n.first, ofContext); return;
         case OpArrayGetByRef:
@@ -944,10 +945,8 @@ public:
             return;
         case OpSwitchValue: {
             Eval(n.first);
-            const bool was = sometimes_;
-            sometimes_ = true;
+            const Maybe maybe(*this, true);
             Children(n, 1);
-            sometimes_ = was;
             return;
         }
         case OpFinalFunction: case OpLocalFinalFunction: case OpCallMath: case OpVirtualFunction:
@@ -965,15 +964,48 @@ public:
     // What an assignment puts into its left side.
     void Value(const Node& assignment) { Children(assignment, 1); }
 
+    // Is what this statement assigns another variable's value, so that the two read as one variable?
+    bool IsCopy(const Node& assignment) const {
+        switch (assignment.op) {
+        case OpSetArray: case OpSetSet: case OpSetMap: case OpBindDelegate: return false;
+        default: break;
+        }
+        int32_t c = Holder(s_.nodes[assignment.first].next);
+        while (s_.nodes[c].op == OpContext || s_.nodes[c].op == OpContextFailSilent || s_.nodes[c].op == OpClassContext)
+            c = Holder(s_.nodes[s_.nodes[c].first].next);
+        return IsVariable(s_.nodes[c].op);
+    }
+
 private:
     const Script& s_;
     Names&        names_;
     bool          sometimes_ = false;
 
+    struct Maybe {
+        Maybe(Steps& steps, bool may) : steps_(steps), was_(steps.sometimes_) { steps_.sometimes_ |= may; }
+        ~Maybe() { steps_.sometimes_ = was_; }
+        Steps& steps_;
+        bool   was_;
+    };
+    // What follows an object is skipped, arguments and all, when there is no object.
+    template <class F> void Member(const Node& context, F each) {
+        const Node& object = s_.nodes[context.first];
+        const Maybe maybe(*this, object.op != OpSelf && object.op != OpObjectConst);
+        each(object.next);
+    }
+
     Atom& Step() {
         atoms.emplace_back();
         atoms.back().sometimes = sometimes_;
         return atoms.back();
+    }
+    // The value that this one is a part of.
+    int32_t Holder(int32_t index) const {
+        for (;;) {
+            const Node& n = s_.nodes[index];
+            if (n.op != OpStructMemberContext && n.op != OpInterfaceContext && n.op != OpArrayGetByRef) return index;
+            index = n.first;
+        }
     }
     void Read(uint64_t local, uint64_t replaceable) {
         Atom& a = Step();
@@ -1002,7 +1034,7 @@ private:
             return;
         case OpContext: case OpContextFailSilent: case OpClassContext:
             Eval(n.first, ofContext);
-            Place(s_.nodes[n.first].next, reads, true);
+            Member(n, [&](int32_t member) { Place(member, reads, true); });
             return;
         default: Eval(index, ofContext); return;
         }
@@ -1022,8 +1054,11 @@ private:
         const auto has = [](uint64_t mask, int i) { return i >= 64 || (mask >> i & 1) != 0; };
         int i = -firstArg;
         for (int32_t c = n.first; c >= 0; c = s_.nodes[c].next, ++i) {
-            if (i >= 0 && i < 64 && has(callee.outs, i)) Place(c, false, false);
-            else Eval(c);
+            if (i >= 0 && i < 64 && has(callee.outs, i)) { Place(c, false, false); continue; }
+            const size_t first = atoms.size();
+            Eval(c);
+            // The local that holds the argument is the first thing that was read for it.
+            if (i >= 0 && has(callee.writes, i) && s_.nodes[Holder(c)].op == OpLocalVariable) atoms[first].changed = true;
         }
         World(!callee.readsOnly);
         i = -firstArg;
@@ -1045,7 +1080,7 @@ Folding Fold(const Script& s, const std::vector<int32_t>& entries, Names& names)
     constexpr int kMaxInlined = 40;     // nodes: what is written into one line, so that it stays one that can be read
     constexpr size_t kMaxRun  = 64;     // statements back from the one that reads
     const int32_t count = static_cast<int32_t>(s.statements.size());
-    std::vector<bool> gone(count, false);
+    std::vector<bool> gone(count, false), target(count, false);   // target: something leads there
     Folding out;
 
     // A statement of the present run that stays so far. `value`: what it computes, without storing it.
@@ -1053,10 +1088,10 @@ Folding Fold(const Script& s, const std::vector<int32_t>& entries, Names& names)
         int32_t  statement = 0;
         uint64_t local = 0;              // the temporary it fills, if that is all it does and one place reads it
         int      nodes = 0;
+        bool     copy = false;           // it is filled with another variable's value
         Effect   value, all;
     };
     if (s.Sound()) {
-        std::vector<bool> target(count, false);
         const auto lead = [&](int64_t offset) {
             if (const int32_t i = s.StatementAt(static_cast<int32_t>(offset)); i >= 0) target[i] = true;
         };
@@ -1083,6 +1118,7 @@ Folding Fold(const Script& s, const std::vector<int32_t>& entries, Names& names)
             if (left && left->op == OpLocalVariable && s.nodes[n.first].next >= 0 && n.op != OpAddMulticastDelegate
                 && n.op != OpRemoveMulticastDelegate && named[left->ptr] == 2 && IsTemporary(names.Property(left->ptr)))
                 u.local = left->ptr;
+            u.copy = u.local && steps.IsCopy(n);
             if (u.local) steps.Value(n);
             else steps.Eval(root);
             if (steps.opaque) { run.clear(); continue; }
@@ -1101,8 +1137,10 @@ Folding Fold(const Script& s, const std::vector<int32_t>& entries, Names& names)
             for (const Use& use : uses) {
                 const Unit& from = run[use.unit];
                 const auto passes = [&](const Effect& e) { return Commute(from.value, e, sharedFrame); };
+                const Atom& at = steps.atoms[use.atom];
                 bool ok = inlined + from.nodes <= kMaxInlined
-                       && !(steps.atoms[use.atom].sometimes && (from.value.writesWorld || !from.value.writes.empty()));
+                       && !(at.sometimes && (from.value.writesWorld || !from.value.writes.empty()))
+                       && !(at.changed && from.copy);     // it is the temporary that changes, not what it is a copy of
                 for (size_t k = use.unit + 1; ok && k < run.size(); ++k) {
                     const auto t = std::find_if(taken.begin(), taken.end(), [&](const Use& x) { return x.unit == static_cast<int>(k); });
                     if (t == taken.end()) ok = passes(run[k].all);
@@ -1115,10 +1153,19 @@ Folding Fold(const Script& s, const std::vector<int32_t>& entries, Names& names)
                 taken.push_back(use);
                 inlined += from.nodes;
             }
+            for (const Use& use : taken) out.values[run[use.unit].local] = s.statements[run[use.unit].statement];
+            if (!taken.empty()) {
+                // A line that would be cut short hides what was written into it.
+                std::vector<Call> calls;
+                if (Writer(s, names, calls, &out).Statement(n).size() > kMaxLineChars) {
+                    for (const Use& use : taken) out.values.erase(run[use.unit].local);
+                    taken.clear();
+                    inlined = 0;
+                }
+            }
             for (const Use& use : taken) {
                 steps.atoms[use.atom].effect = run[use.unit].value;
                 gone[run[use.unit].statement] = true;
-                out.values[run[use.unit].local] = s.statements[run[use.unit].statement];
             }
             u.nodes += inlined;
             for (const Atom& a : steps.atoms) u.value.Add(a.effect);
@@ -1136,10 +1183,12 @@ Folding Fold(const Script& s, const std::vector<int32_t>& entries, Names& names)
     int32_t from = -1;
     for (int32_t i = 0; i < count; ++i) {
         const int32_t at = s.nodes[s.statements[i]].at;
-        if (from < 0) from = at;
-        if (gone[i]) continue;
+        if (gone[i]) {
+            if (target[i]) from = at;
+            continue;
+        }
         out.lines.push_back(i);
-        out.from.push_back(from);
+        out.from.push_back(from < 0 ? at : from);
         from = -1;
     }
     return out;

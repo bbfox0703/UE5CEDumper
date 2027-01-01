@@ -124,7 +124,8 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
         _inlineTemps.IsCheckedChanged += async (_, _) =>
         {
             s_inlineTemps = _inlineTemps.IsChecked == true;
-            _here = _here with { At = Selected?.At };
+            // With nothing selected, a listing that is still being read, or failed, keeps the place it was to show.
+            _here = _here with { At = Selected?.Statement ?? _here.At };
             await LoadAsync();
         };
         Grid.SetColumn(_title, 2);
@@ -246,7 +247,7 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
             (_statusText, bool warning) = FunctionScriptListing.Status(script);
             _statusColor = warning ? "#E0A050" : script.Method == "bytecode" ? "#4EC9B0" : "#D4D4D4";
             Say(_statusText, _statusColor);
-            ShowRows(place.At is { } at ? FunctionScriptListing.RowAt(_rows, at) : null);
+            ShowRows(place.At is { } at ? FunctionScriptListing.RowAt(_rows, at, script.Inlined > 0) : null);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { /* the dialog is gone */ }
         catch (Exception ex)
@@ -340,7 +341,7 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
 
     private async void Open(FunctionScriptCall call)
     {
-        _back.Push(_here with { At = Selected?.At });
+        _back.Push(_here with { At = Selected?.Statement });
         // Only the event graph's first argument is an offset in it. Another function's is a value of its own.
         bool isEventGraph = call.Name.StartsWith("ExecuteUbergraph", StringComparison.Ordinal);
         _here = new Place(call.Name, call.FuncAddress, isEventGraph ? call.Entry : null);

@@ -279,7 +279,27 @@ static void Inlined(const std::string& on) {
     Body(g.bare, c.done());
     const auto page = Aura::WalkFunctionScript(g.bare, 1, 1, true);
     check("INL.10 a page, and where its line starts" + on, page.total == 4 && page.inlined == 1 && page.truncated && page.lines.size() == 1
-              && page.lines[0].code.text == "self.Mana = 2.0" && page.lines[0].code.at == from, Say(page));
+              && page.lines[0].code.text == "self.Mana = 2.0" && page.lines[0].code.at > from && page.lines[0].statement == page.lines[0].code.at, Say(page));
+    // The same, and a jump leads to where the temporary was filled.
+    Code led;
+    led.op(OpJumpIfNot).i32(0).self(g.mana);
+    const int32_t to = led.at();
+    std::memcpy(led.b.data() + 1, &to, 4);
+    Body(g.bare, led.op(OpLet).ptr(t).local(t).fl(2).op(OpLet).ptr(g.mana).self(g.mana).local(t).done());
+    const auto jump = Aura::WalkFunctionScript(g.bare, 0, 50, true);
+    check("INL.12 a jump to it finds the line" + on, jump.lines.size() == 4 && jump.lines[0].code.target == to && jump.lines[1].code.at == to
+              && jump.lines[1].statement > to, Say(jump));
+    // Drawing from a stream moves it on, whatever its parameter says.
+    const auto takes = [&](const char* type) {
+        const uintptr_t stream = Prop("StructProperty", "Stream", 0, 8, type ? Struct(type, 8, 4, {}) : 0);
+        // A UProperty's slot is where the engine version puts it.
+        if (!DynOff::bUseFProperty && type) Put<uintptr_t>(stream + DynOff::UPropertySubclassStart(g_cachedUEVersion), Get(stream + Base()));
+        const uintptr_t f = func("Draw", kNative | kPure, { { stream, kParm | kOut | kConst } });
+        return Ubel::ReadAssignedArgs(f, outs, refs) ? std::make_pair(outs, refs) : std::make_pair(uint64_t{ 9 }, uint64_t{ 9 });
+    };
+    check("INL.13 a random stream is changed" + on, takes("RandomStream") == std::make_pair(uint64_t{ 1 }, uint64_t{ 0 }));
+    check("INL.14 another struct is not" + on, takes("Vector") == std::make_pair(uint64_t{ 0 }, uint64_t{ 1 }));
+    check("INL.15 one that cannot be named may be" + on, takes(nullptr) == std::make_pair(uint64_t{ 1 }, uint64_t{ 0 }));
     // An event's own statements stay its own.
     const auto graph = Aura::WalkFunctionScript(g.graph, 0, 100, true);
     check("INL.11 an event graph" + on, graph.inlined == 0 && graph.total == 12 && graph.entries.size() == 3);

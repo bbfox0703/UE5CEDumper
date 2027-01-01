@@ -6817,6 +6817,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             for (const auto& l : res.lines) {
                 const char* op = Phrase::OpName(l.code.op);
                 json lj = { { "at", l.code.at }, { "op", op ? op : "" }, { "text", l.code.text } };
+                if (l.statement != l.code.at) lj["statement"] = l.statement;
                 if (l.code.target >= 0) lj["target"] = l.code.target;
                 if (!l.code.calls.empty()) {
                     json calls = json::array();

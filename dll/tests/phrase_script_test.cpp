@@ -557,14 +557,41 @@ static void Folds() {
         const Script s = Decode(c.b, Format::For(504));
         Talk names;
         const Folding f = Fold(s, {}, names);
-        Is("T.24 a line's offset", f.lines == std::vector<int32_t>{ 0, 3, 4, 5 } && f.from[1] == Then({ Set(SelfY), Code().intc(1) }).at()
-               && f.from[2] == s.nodes[s.statements[4]].at);
+        Is("T.24 a line's offset", f.lines == std::vector<int32_t>{ 0, 3, 4, 5 } && f.from[1] == s.nodes[s.statements[3]].at);
+        const int32_t first = s.nodes[s.statements[1]].at;
+        const Folding led = Fold(s, { first }, names);
+        Is("T.27 ...that of the temporary when something leads there", led.lines == f.lines && led.from[1] == first
+               && led.from[2] == f.from[2]);
         Line l = Write(s, 3, names, &f);
         Is("T.25 the calls inside it", l.calls.size() == 1 && l.calls[0].func == Pure);
     }
     Code big, args;
     for (int i = 0; i < 60; ++i) args = Then({ args, Code().intc(i) });
     big = Then({ Def(0), Code().op(OpArrayConst).ptr(Index).i32(60), args, Code().op(OpEndArrayConst), Set(SelfX), Tmpv(0), kEnd });
+    const auto onA = [](const Code& member) { return Then({ Code().ctx().local(LocalA).mid(), member }); };
+    Eq("T.32 an argument is not evaluated without the object", Folded(Then({ Def(0), CallOf(Impure, {}), onA(CallOf(Impure, { Tmpv(0) })), kEnd })),
+       "Temp_0 = Impure() | A.Impure(Temp_0) | return");
+    Eq("T.33 ...nor the index of what is assigned", Folded(Then({ Def(0), CallOf(Impure, {}),
+           Code().op(OpLetObj), onA(Then({ Code().op(OpArrayGetByRef).self(SelfX), Tmpv(0) })), Code().intc(1), kEnd })),
+       "Temp_0 = Impure() | A.X[Temp_0] = 1 | return");
+    Eq("T.34 what only reads can", Folded(Then({ Def(0), CallOf(Pure, {}), onA(CallOf(Impure, { Tmpv(0) })), kEnd })),
+       "A.Impure(Pure()) | return");
+    Eq("T.35 the object itself is always there", Folded(Then({ Def(0), CallOf(Impure, {}), Code().ctx().op(OpSelf).mid(), CallOf(Impure, { Tmpv(0) }), kEnd })),
+       "self.Impure(Impure()) | return");
+    Eq("T.36 a copy that the call may change", Folded(Then({ Def(0), SelfV(SelfX), CallOf(Anything, { Tmpv(0) }), kEnd })),
+       "Temp_0 = self.X | Anything(Temp_0) | return");
+    Eq("T.37 ...a part of it too", Folded(Then({ Def(0), onA(SelfV(SelfX)), CallOf(Anything, { Code().var(OpStructMemberContext, Armor).local(T0) }), kEnd })),
+       "Temp_0 = A.X | Anything(Temp_0.Armor) | return");
+    Eq("T.38 what is no variable can", Folded(Then({ Def(0), CallOf(Pure, { SelfV(SelfX) }), CallOf(Anything, { Tmpv(0) }), kEnd })),
+       "Anything(Pure(self.X)) | return");
+    Code names80;
+    for (int i = 0; i < 80; ++i) {
+        names80.op(OpStringConst);
+        for (int k = 0; k < 120; ++k) names80.b.push_back('a');
+        names80.b.push_back(0);
+    }
+    const std::string cut = Folded(Then({ Def(0), CallOf(Impure, {}), Code().op(OpSetArray).self(SelfX), names80, Tmpv(0), Code().op(OpEndArray), kEnd }));
+    Eq("T.39 nothing goes where the line is cut off", cut.substr(0, 20), "Temp_0 = Impure() | ");
     Is("T.26 a long value stays a line of its own", Folded(big).find("self.X = Temp_0") != std::string::npos);
 }
 
@@ -598,18 +625,33 @@ private:
     const Folding* f_;
     bool           frame_;
 
+    const Node* Fill(const Node& n) const {        // what stands there instead of the temporary
+        if (!f_ || n.op != OpLocalVariable) return nullptr;
+        const auto it = f_->values.find(n.ptr);
+        return it == f_->values.end() ? nullptr : &s_.nodes[s_.nodes[s_.nodes[it->second].first].next];
+    }
+    uint64_t Place(const Node& n) const {           // the variable that the text names there
+        if (const Node* filled = Fill(n)) return Place(*filled);
+        return n.op == OpLocalVariable || n.op == OpInstanceVariable ? n.ptr : 0;
+    }
+
     int64_t Eval(const Node& n) {
         switch (n.op) {
         case OpIntConst: return n.num;
         case OpLocalVariable:
-            if (f_)
-                if (const auto it = f_->values.find(n.ptr); it != f_->values.end()) return Eval(s_.nodes[s_.nodes[s_.nodes[it->second].first].next]);
+            if (const Node* filled = Fill(n)) return Eval(*filled);
             return vars[n.ptr];
         case OpInstanceVariable: return vars[n.ptr];
         case OpLetObj: {
             const int64_t v = Eval(s_.nodes[s_.nodes[n.first].next]);
-            return vars[s_.nodes[n.first].ptr] = v;
+            const Node* to = &s_.nodes[n.first];
+            if (to->op == OpContext) {
+                if (!HasObject(*to)) return 0;
+                to = &s_.nodes[s_.nodes[to->first].next];
+            }
+            return vars[to->ptr] = v;
         }
+        case OpContext: return HasObject(n) ? Eval(s_.nodes[s_.nodes[n.first].next]) : 0;
         case OpSwitchValue: {
             const Node* c = &s_.nodes[n.first];
             const int64_t key = Eval(*c);
@@ -622,8 +664,7 @@ private:
             std::vector<uint64_t> place;
             for (int32_t c = n.first; c >= 0; c = s_.nodes[c].next) {
                 const Node& a = s_.nodes[c];
-                const bool filled = f_ && f_->values.count(a.ptr) && a.op == OpLocalVariable;
-                place.push_back((a.op == OpLocalVariable && !filled) || a.op == OpInstanceVariable ? a.ptr : 0);
+                place.push_back(Place(a));
                 v.push_back(n.ptr == Results && v.size() == 1 ? 0 : Eval(a));
             }
             int64_t h = static_cast<int64_t>(n.ptr) + world + vars[SelfX] * 3 + vars[SelfY] * 5;   // what it can see
@@ -644,6 +685,7 @@ private:
         default: return 0;
         }
     }
+    bool HasObject(const Node& context) { return Eval(s_.nodes[context.first]) % 3 != 0; }
     static int64_t Mix(int64_t a, int64_t b) { return static_cast<int64_t>((static_cast<uint64_t>(a) * 1000003u) ^ static_cast<uint64_t>(b)) % 1000000007; }
 };
 
@@ -655,7 +697,9 @@ static void SameProgram() {
         int temps = 0;
         std::vector<int> ready;                     // filled, and not yet read
         const auto value = [&](auto& self, int depth) -> Code {
-            const unsigned k = rng() % 10;
+            const unsigned k = rng() % 11;
+            if (k == 10 && depth < 2)
+                return Then({ Code().ctx(), self(self, 2), Code().mid(), rng() % 3 ? CallOf(Pure + rng() % 2, { self(self, depth + 1) }) : SelfV(SelfX) });
             if (k < 4 && !ready.empty()) {
                 const size_t at = ready.size() - 1 - rng() % (std::min)(ready.size(), size_t{ 3 });
                 const int t = ready[at];
@@ -678,7 +722,8 @@ static void SameProgram() {
         if (frame) c.op(OpComputedJump).local(Index);
         for (int i = 0, n = 4 + rng() % 12; i < n; ++i) {
             starts.push_back(c.at());
-            switch (rng() % 8) {
+            switch (rng() % 9) {
+            case 8: c = Then({ c, Code().op(OpLetObj).ctx(), value(value, 2), Code().mid().self(SelfY), value(value, 0) }); break;
             case 0: c = Then({ c, Set(rng() % 2 ? SelfX : SelfY), value(value, 0) }); break;
             case 1: c = Then({ c, Code().op(OpLetObj).local(rng() % 2 ? LocalA : LocalB), value(value, 0) }); break;
             case 2: c = Then({ c, CallOf(rng() % 2 ? Impure : Anything, { value(value, 1), value(value, 1) }) }); break;

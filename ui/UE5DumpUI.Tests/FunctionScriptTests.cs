@@ -39,7 +39,7 @@ public class FunctionScriptTests
                  "total":7,"inlined":4,"first":3,"truncated":true,"entries":[{"at":5,"name":"Tick"}],
                  "lines":[{"at":5,"op":"JumpIfNot","text":"if not (x) goto 0014","target":20,
                            "calls":[{"name":"A","func_addr":"0xAA","entry":12},{"name":"B"}],"events":[0]},
-                          {"at":9,"op":"Return","text":"return"}]}
+                          {"at":9,"statement":29,"op":"Return","text":"return"}]}
                 """)!;
         });
         var r = await new DumpService(pipe, new MockLoggingService(), UE5DumpUI.Core.IdentityCodePage.Instance)
@@ -59,8 +59,23 @@ public class FunctionScriptTests
             r.Lines[0].Calls.Select(c => (c.Name, c.FuncAddress, c.Entry)));
         Assert.Equal([0], r.Lines[0].Events);
         Assert.Null(r.Lines[1].Target);
+        Assert.Equal([null, 29], r.Lines.Select(l => l.Statement));
         Assert.Empty(r.Lines[1].Calls);
         Assert.Empty(r.Lines[1].Events);
+    }
+
+    /// <summary>0x30, a temporary, was written into the line at 0x60, past 0x40; a jump leads to 0x50, which went into that
+    /// line as well.</summary>
+    [Theory]
+    [InlineData(0x60, "c")]   // the statement itself
+    [InlineData(0x50, "c")]   // what leads to it
+    [InlineData(0x30, "b")]   // one with no line: the next
+    [InlineData(0x40, "b")]
+    [InlineData(0x99, "c")]   // past the last
+    public void With_statements_inlined_an_offset_finds_its_line_or_the_next(int at, string text)
+    {
+        var script = new FunctionScriptResult { Inlined = 2, Lines = [Line(0, "a"), Line(0x40, "b"), new() { At = 0x50, Statement = 0x60, Text = "c" }] };
+        Assert.Equal(text, FunctionScriptListing.RowAt(FunctionScriptListing.Rows(script), at, inlined: true)!.Text);
     }
 
     [Fact]

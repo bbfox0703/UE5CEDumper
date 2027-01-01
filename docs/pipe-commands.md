@@ -1698,7 +1698,8 @@ Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
 | `inlined` | int | Present with `inline_temps`: statements that have no line, because they are written into another. |
 | `entries[].at` / `name` | int / string | An event graph (`ExecuteUbergraph_*`): where each event starts. |
 | `lines` | array | The statements, in the order they are stored. |
-| `lines[].at` / `op` / `text` | int / string / string | Offset (with `inline_temps`, of the first statement written into the line), opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
+| `lines[].statement` | int | Present with `inline_temps` when it is not `at`: the statement's own offset. `at` is then the offset of a statement right before it that has no line, and that a jump or an event leads to, so that what led there still finds a line. |
+| `lines[].at` / `op` / `text` | int / string / string | Offset of the statement (with `inline_temps`, see `statement`), opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
 | `lines[].target` | int | Present for a jump or a push: the offset it names. |
 | `lines[].calls[]` | array | Present when it calls: `name`; `func_addr`: the called function. For a call by name on the object itself it is the one of the function's own class or the nearest base; a derived class may override it. Absent for a call by name on another object, where the object decides; `entry` when the first argument is an integer constant (an event's start in the event graph). |
 | `lines[].events` | array of int | Present in an event graph, on a statement that an event reaches: those events, as indices into `entries`. When `complete` is `false`, what reaches a statement is not known, and no line has the key. |

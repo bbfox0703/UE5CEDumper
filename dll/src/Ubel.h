@@ -562,8 +562,8 @@ bool ResolveFunctionInfo(uintptr_t funcAddr, FunctionInfo& out);
 bool ReadReturnSlot(uintptr_t funcAddr, int32_t& offset, int32_t& size);
 
 // Which of a function's arguments it may assign, one bit each (bit 0 is the first; the return value is not counted).
-// `outs`: a result only, or a value it changes. `constRefs`: declared const, which a few engine functions (Array_Add) are
-// not true to. False when the chain cannot be read, or has more than the bits hold.
+// `outs`: a result only, or a value it changes; a random stream is one, though it is declared const, since drawing from it
+// moves it on. `constRefs`: declared const, which a few engine functions (Array_Add) are not true to. False when the chain cannot be read, or has more than the bits hold.
 bool ReadAssignedArgs(uintptr_t funcAddr, uint64_t& outs, uint64_t& constRefs);
 
 // [UE-OVERRIDE-411] How many bytes a ProcessEvent buffer for a function gets -- never fewer than its

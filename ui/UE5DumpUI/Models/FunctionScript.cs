@@ -16,8 +16,12 @@ public sealed class FunctionScriptCall
 /// <summary>One statement of a Blueprint function.</summary>
 public sealed class FunctionScriptLine
 {
-    /// <summary>The statement's offset, or that of the first statement written into it.</summary>
+    /// <summary>Where the line starts: the statement's offset, or that of a statement right before it that has no line of
+    /// its own and that a jump or an event leads to.</summary>
     public int At { get; init; }
+
+    /// <summary>The statement's own offset when it is not <see cref="At"/>.</summary>
+    public int? Statement { get; init; }
     public string Op { get; init; } = "";
     public string Text { get; init; } = "";
 

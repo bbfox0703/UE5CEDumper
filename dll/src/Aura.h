@@ -1736,6 +1736,7 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr);
 
 struct ScriptLine {
     Phrase::Line         code;
+    int32_t              statement = 0;   // the statement's own offset; code.at is where the line starts (Phrase::Folding)
     std::vector<int32_t> events;   // the entries it can be reached from, as indices into FunctionScriptResult::entries
 };
 struct ScriptEntry {

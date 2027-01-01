@@ -20,6 +20,9 @@ public class FunctionScriptDialogTests
         public List<(string Addr, int First)> Asked { get; } = new();
         public List<bool> Inlined { get; } = new();
 
+        /// <summary>When set, a reply waits for it.</summary>
+        public TaskCompletionSource? Hold { get; set; }
+
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if (method!.Name == nameof(IDumpService.WalkFunctionPropsAsync))
@@ -28,7 +31,17 @@ public class FunctionScriptDialogTests
             var (addr, first) = ((string)args![0]!, (int)args[1]!);
             Asked.Add((addr, first));
             Inlined.Add((bool)args[3]!);
-            return Task.FromResult(addr switch
+            var reply = Reply(addr, first, Inlined[^1]);
+            return Hold == null ? Task.FromResult(reply) : Later(Hold.Task, reply);
+        }
+
+        private static async Task<FunctionScriptResult> Later(Task hold, FunctionScriptResult reply)
+        {
+            await hold;
+            return reply;
+        }
+
+        private static FunctionScriptResult Reply(string addr, int first, bool inline) => addr switch
             {
                 "0xA" => Script("Open", first, 100, [],
                     new() { At = 0, Text = "if not (self.Locked) goto 0009", Target = 9 },
@@ -45,9 +58,13 @@ public class FunctionScriptDialogTests
                             Calls = [new() { Name = "AddScore", FuncAddress = "0xA", Entry = 5 }] }),
                 "0xE" => new FunctionScriptResult { Method = "bytecode", Stop = "unknown byte 0xEE at 0x0009", Total = 1,
                     Entries = [new() { At = 9, Name = "Tick" }], Lines = [new() { Text = "return" }] },
+                "0xC1" when inline => new FunctionScriptResult { Method = "bytecode", Complete = true, Total = 2, Inlined = 1,
+                    Lines = [new() { At = 0x30, Statement = 0x60, Text = "SetText(GetName())",
+                                     Calls = [new() { Name = "SetText", FuncAddress = "0xA" }] }, new() { At = 0x70, Text = "return" }] },
+                "0xC1" => Script("Show", first, 100, [], new() { At = 0x30, Text = "T = GetName()" },
+                    new() { At = 0x60, Text = "SetText(T)" }, new() { At = 0x70, Text = "return" }),
                 _ => new FunctionScriptResult { Method = "native" },
-            });
-        }
+            };
 
         private static FunctionScriptResult Script(
             string name, int first, int page, List<FunctionScriptEntry> entries, params FunctionScriptLine[] lines) => new()
@@ -174,6 +191,48 @@ public class FunctionScriptDialogTests
         Assert.Equal([false, false], d.Dump.Inlined);   // both pages
         d.InlineTemps.IsChecked = true;                 // as the other tests expect it
         Dispatcher.UIThread.RunJobs();
+        d.Close();
+    });
+
+    /// <summary>A line that other statements were written into starts at the first of them. The selection is the statement
+    /// itself.</summary>
+    [Fact]
+    public Task The_switch_keeps_the_statement_that_others_were_written_into() => Headless.Run(() =>
+    {
+        var d = new Driver("0xC1", "settext");
+        d.Select(0);
+        d.InlineTemps.IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("SetText(T)", d.Selected?.Text);
+        d.InlineTemps.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("SetText(GetName())", d.Selected?.Text);
+
+        d.Click("str.Script.OpenCall");
+        d.InlineTemps.IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        d.Click("str.Script.Back");
+        Assert.Equal("SetText(T)", d.Selected?.Text);
+        d.InlineTemps.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        d.Close();
+    });
+
+    [Fact]
+    public Task The_switch_keeps_the_place_of_a_listing_that_is_still_being_read() => Headless.Run(() =>
+    {
+        var d = new Driver("0xA");
+        d.Select(1);
+        d.Dump.Hold = new TaskCompletionSource();
+        d.Click("str.Script.OpenCall");                 // at the event's start
+        d.InlineTemps.IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        d.InlineTemps.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(d.Selected);
+        d.Dump.Hold.SetResult();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("self.Angle = 90.0", d.Selected?.Text);
         d.Close();
     });
 

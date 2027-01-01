@@ -1623,6 +1623,7 @@ public sealed class DumpService : IDumpService
             Lines       = Objects(res["lines"]).Select(l => new FunctionScriptLine
             {
                 At     = l["at"]?.GetValue<int>() ?? 0,
+                Statement = l["statement"]?.GetValue<int>(),
                 Op     = l["op"]?.GetValue<string>() ?? "",
                 Text   = l["text"]?.GetValue<string>() ?? "",
                 Target = l["target"]?.GetValue<int>(),

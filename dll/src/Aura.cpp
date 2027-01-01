@@ -8141,6 +8141,7 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
         }
         ScriptLine line;
         line.code = Phrase::Write(script, i, names, inlineTemps ? &folding : nullptr);
+        line.statement = line.code.at;
         if (inlineTemps) line.code.at = folding.from[k];
         for (Phrase::Call& c : line.code.calls)
             if (!c.func && c.onSelf) c.func = names.OnSelf(c.name);

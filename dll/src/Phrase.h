@@ -173,7 +173,8 @@ constexpr size_t kMaxLineChars   = 8000;
 // statements, and nothing that is evaluated between them can change the value or be changed by computing it later.
 struct Folding {
     std::vector<int32_t> lines;     // the statements that stay, as indices into Script::statements
-    std::vector<int32_t> from;      // for each, the offset its line starts at: the first folded one's right before it
+    std::vector<int32_t> from;      // for each, the offset that leads to its line: its own, or that of a folded statement
+                                    // right before it, when a jump or an event leads to that one
     std::unordered_map<uint64_t, int32_t> values;   // a folded temporary -> the node of the statement that fills it
 };
 // `entries` are the offsets where an event graph's events start. A script that is not Sound() keeps all its lines.
