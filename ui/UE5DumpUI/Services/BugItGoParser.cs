@@ -28,6 +28,9 @@ public static class BugItGoParser
         @"BugRot\s*=\s*\(\s*P\s*=\s*(?<p>-?[\d.eE+]+)\s*,\s*Y\s*=\s*(?<y>-?[\d.eE+]+)\s*,\s*R\s*=\s*(?<r>-?[\d.eE+]+)\s*\)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly Regex CommaInNumberRe = new(@"\d,\d", RegexOptions.CultureInvariant);
+    private static readonly Regex OtherSeparatorRe = new(@"[\s;]", RegexOptions.CultureInvariant);
+
     /// <summary>Try to parse <paramref name="input"/>. Returns false (and a
     /// null target) on anything unrecognised or non-numeric.</summary>
     public static bool TryParse(string? input, out BugItGoTarget? target)
@@ -62,6 +65,12 @@ public static class BugItGoParser
         string body = s;
         if (body.StartsWith("BugItGo", StringComparison.OrdinalIgnoreCase))
             body = body.Substring("BugItGo".Length);
+        body = body.Trim();
+
+        // A comma with a digit on both sides is part of a number (123,4 or 12,345.5) unless commas are all that
+        // separates the numbers. Splitting there would turn three numbers into six, which read as a pose somewhere else.
+        // [BUGITGO-DECIMAL-COMMA]
+        if (CommaInNumberRe.IsMatch(body) && OtherSeparatorRe.IsMatch(body)) return false;
 
         var tokens = body.Split(
             new[] { ' ', '\t', ',', ';' },
