@@ -7987,9 +7987,19 @@ public:
     std::string Object(uint64_t addr) override {
         return Once(m_objects, addr, [](uintptr_t a) {
             uintptr_t cls = 0;
-            const std::string path = Ubel::GetFullName(a);
+            std::string path = Ubel::GetName(a);
             if (path.empty() || !Macht::ReadSafe(a + Grimoire::OFF_UOBJECT_CLASS, cls) || !cls) return std::string();
-            return Ubel::GetName(cls) + "'" + path + "'";
+            const std::string type = Ubel::GetName(cls);
+            // A static function's object is its class's default one: written as the class, as a call through CallMath is.
+            if (path == "Default__" + type) return type;
+            // As the engine writes a path: /Game/UI/Icon.Icon, and what is inside that object after a colon.
+            int depth = 0;
+            for (uintptr_t o = Ubel::GetOuter(a); o && depth < 16; o = Ubel::GetOuter(o), ++depth) {
+                const bool inPackage = Ubel::GetOuter(o) == 0;
+                const bool owner = !inPackage && Ubel::GetOuter(Ubel::GetOuter(o)) == 0;
+                path = Ubel::GetName(o) + (owner ? ":" : ".") + path;
+            }
+            return type + "'" + path + "'";
         });
     }
     std::string Name(const uint8_t* scriptName) override {

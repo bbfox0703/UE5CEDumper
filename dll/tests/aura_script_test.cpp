@@ -141,12 +141,15 @@ static void Listing(const std::string& on) {
     check("SCR.04 the last page" + on, !Aura::WalkFunctionScript(g.graph, 5, 7).truncated);
     check("SCR.05 past the end" + on, Aura::WalkFunctionScript(g.graph, 50, 7).lines.empty());
 
-    const uintptr_t icon = Obj(Class("Texture2D", 0x40), "Icon", Obj(Meta("Package"), "/Game/UI"));
+    const uintptr_t texture = Class("Texture2D", 0x40), icon = Obj(texture, "Icon", Obj(Meta("Package"), "/Game/UI/Icon"));
     Body(g.respawn, Code().op(OpLetObj).self(g.owner).var(OpObjectConst, icon)
+                           .op(OpLetObj).self(g.owner).var(OpObjectConst, Obj(texture, "Mip", icon))
+                           .op(OpLetObj).self(g.owner).var(OpObjectConst, Obj(texture, "Default__Texture2D", icon))
                            .op(OpVirtualFunction).name(static_cast<uint32_t>(FName("Spawn"))).op(OpNameConst)
                            .name(static_cast<uint32_t>(FName("Socket")), 3).op(OpEndFunctionParms).done());
     Same("SCR.06 an object and a name as constants" + on, Say(Aura::WalkFunctionScript(g.respawn, 0, 100)),
-         "bytecode 4\nself.Owner = Texture2D'" + Ubel::GetFullName(icon) + "'\nSpawn('Socket_2')\nreturn\nend");
+         "bytecode 6\nself.Owner = Texture2D'/Game/UI/Icon.Icon'\nself.Owner = Texture2D'/Game/UI/Icon.Icon:Mip'\n"
+         "self.Owner = Texture2D\nSpawn('Socket_2')\nreturn\nend");
 
     Body(g.respawn, Code().op(OpLetBool).self(g.dead).op(OpTrue).op(0xEE).done());
     const auto bad = Aura::WalkFunctionScript(g.respawn, 0, 100);
