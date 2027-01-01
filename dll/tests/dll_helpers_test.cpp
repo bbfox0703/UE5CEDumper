@@ -4455,6 +4455,15 @@ static void Test_CanonicalizeObjectPath() {
     EXPECT_EQ_STR("canon: class-qualified form",
                   CanonicalizeObjectPath("Class /Script/Engine.Actor"), kActor);
 
+    // A name may hold a space: only what stands before the path is the class qualifier. [CLASS-PATH-SPACE-2027-01-01]
+    EXPECT_EQ_STR("canon: a space inside the path stays", CanonicalizeObjectPath("//Game/My Cheats/My Cheats_C"), "/Game/My Cheats/My Cheats_C");
+    EXPECT_EQ_STR("canon: the qualifier goes, the space inside stays",
+                  CanonicalizeObjectPath("BlueprintGeneratedClass /Game/A X/BP.My BP_C"), "/Game/A X/BP/My BP_C");
+    EXPECT_EQ_STR("canon: a path with no slash keeps its space", CanonicalizeObjectPath("Engine.My Obj"), "/Engine/My Obj");
+    EXPECT("canon: two folders with a space are two paths",
+           CanonicalizeObjectPath("/Game/A X/BP/BP_C") != CanonicalizeObjectPath("/Game/B X/BP/BP_C"));
+    EXPECT_EQ_STR("leaf: a name with a space is whole", PathLeafName("//Game/My Cheats/My Cheats_C"), "My Cheats_C");
+
     // Subobject separator ':' is a path separator too.
     EXPECT_EQ_STR("canon: subobject ':'",
                   CanonicalizeObjectPath("/Game/Maps/Foo.Foo:PersistentLevel"),

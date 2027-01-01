@@ -1954,6 +1954,62 @@ public class CsxExportServiceTests
     }
 
     [Fact]
+    public async Task GenerateCsx_StructArray_AMemberStructWithNothingReflectedKeepsItsBytes()
+    {
+        var fields = Stages();
+        foreach (var at in new[] { "0x5008", "0x5048" }) _dump.RegisterStruct(at, new InstanceWalkResult { Fields = [] });
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("<Element Offset=\"8\" Vartype=\"Array of byte\" Bytesize=\"12\" OffsetHex=\"00000008\" Description=\"[0] / Spot\"", csx);
+        Assert.Contains("OffsetHex=\"00000048\" Description=\"[1] / Spot\"", csx);
+        Assert.Contains("Description=\"[1] / Id\"", csx);
+    }
+
+    /// <summary>An element and its own first member struct share an address: what was walked as the member is not the
+    /// element.</summary>
+    [Fact]
+    public async Task GenerateCsx_StructArray_AnElementIsNotTakenForItsFirstMemberStruct()
+    {
+        List<LiveFieldValue> element(string head) =>
+        [
+            new() { Name = "Head", TypeName = "StructProperty", Offset = 0, Size = 8, StructTypeName = "FInner",
+                    StructClassAddr = "0xINNER", StructDataAddr = head },
+            new() { Name = "Count", TypeName = "IntProperty", Offset = 8, Size = 4 },
+        ];
+        var dump = new ByClassDump();
+        dump.Walks[("0x5000", "0xELEM")] = element("0x5000");
+        dump.Walks[("0x5010", "0xELEM")] = element("0x5010");
+        dump.Walks[("0x5000", "0xINNER")] = dump.Walks[("0x5010", "0xINNER")] =
+            [new() { Name = "Hp", TypeName = "IntProperty", Offset = 0, Size = 4 }];
+        List<StructSubFieldValue> shallow() =>
+            [new() { Name = "Head", TypeName = "StructProperty", Offset = 0, Size = 8 }, new() { Name = "Count", TypeName = "IntProperty", Offset = 8, Size = 4 }];
+        // The view of element 0 itself, with the array that holds it beside it.
+        var fields = element("0x5000");
+        fields.Add(new() { Name = "Elems", TypeName = "ArrayProperty", Offset = 0x40, Size = 16, ArrayCount = 2, ArrayInnerType = "StructProperty",
+            ArrayElemSize = 0x10, ArrayStructType = "FElem", ArrayStructClassAddr = "0xELEM", ArrayDataAddr = "0x5000",
+            ArrayElements = [new() { Index = 0, StructFields = shallow() }, new() { Index = 1, StructFields = shallow() }] });
+
+        var csx = await CsxExportService.GenerateCsxAsync(dump, "FElem", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        foreach (var i in new[] { 0, 1 })
+        {
+            Assert.Contains($"Description=\"[{i}] / Head.Hp\"", csx);
+            Assert.Contains($"Description=\"[{i}] / Count\"", csx);
+        }
+        Assert.Contains("Description=\"FInner / Hp\"", csx);   // and the member is still the member
+        Assert.DoesNotContain("FInner / Count", csx);
+    }
+
+    private sealed class ByClassDump : StubDumpService
+    {
+        public readonly Dictionary<(string, string), List<LiveFieldValue>> Walks = new();
+        public override Task<InstanceWalkResult> WalkInstanceAsync(string addr, string? classAddr = null, int arrayLimit = 64,
+            int previewLimit = 2, bool fillGaps = false, bool lean = false, CancellationToken ct = default)
+            => Task.FromResult(new InstanceWalkResult { Address = addr, Fields = Walks[(addr, classAddr ?? "")] });
+    }
+
+    [Fact]
     public async Task GenerateCsx_StructArray_AnElementThatWasNotWalkedKeepsItsOwnMembers()
     {
         var fields = Stages("0x9000");   // nothing there answers
