@@ -7143,6 +7143,7 @@ enum class ScriptRead {
     Unreadable,   // a plausible header whose buffer did not read: a freed one, or a wrong USTRUCT_SCRIPT
     Read,
 };
+// `out` is as long as the header says, unless there is None.
 static ScriptRead ReadScript(uintptr_t funcAddr, std::vector<uint8_t>& out) {
     uintptr_t data = 0;
     int32_t num = 0;
@@ -7903,6 +7904,7 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
         // [W3-BATCH-METHOD] Nothing was scanned, so this must not leave as "bytecode" with zero refs -- the batch
         // renders that as a real "0".
         out.method = "bytecode_unreadable";
+        out.scriptBytes = static_cast<int32_t>(buf.size());
         return out;
     case ScriptRead::Read: break;
     }
@@ -8019,11 +8021,11 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
         out.method = flags == 0 ? "none" : IsScriptFunctionFlags(flags) ? "blueprint_no_script" : "native";
         return out;
     }
-    case ScriptRead::Unreadable: out.method = "bytecode_unreadable"; return out;
-    case ScriptRead::Read: break;
+    case ScriptRead::Unreadable: out.method = "bytecode_unreadable"; break;
+    case ScriptRead::Read: out.method = "bytecode"; break;
     }
-    out.method      = "bytecode";
     out.scriptBytes = static_cast<int32_t>(buf.size());
+    if (out.method != "bytecode") return out;
 
     const Phrase::Script script = Phrase::Decode(std::move(buf), Phrase::Format::For(g_cachedUEVersion));
     out.complete = script.Complete();

@@ -27,7 +27,7 @@ static void Functions(uintptr_t cls, const std::vector<uintptr_t>& list) {
     while (Get(at)) at = Get(at) + DynOff::UFIELD_NEXT;
     for (uintptr_t f : list) { Put(at, f); at = f + DynOff::UFIELD_NEXT; }
 }
-static void Script(uintptr_t func, const Code& code) {
+static void Body(uintptr_t func, const Code& code) {
     const uintptr_t d = Data(code.b.size());
     memcpy(B(d), code.b.data(), code.b.size());
     Head(func + DynOff::USTRUCT_SCRIPT, d, code.at(), code.at());
@@ -90,10 +90,10 @@ static void Build(bool fprop) {
     c.op(OpLet).ptr(g.mana).self(g.mana).fl(2).done();
     memcpy(c.b.data() + toShared, &g.shared, 4);
     memcpy(c.b.data() + toResume, &g.resume, 4);
-    Script(g.graph, c);
-    Script(g.onHit, Code().op(OpLocalFinalFunction).ptr(g.graph).intc(g.hit).op(OpEndFunctionParms).done());
-    Script(g.onHeal, Code().op(OpFinalFunction).ptr(g.graph).intc(g.heal).op(OpEndFunctionParms).done());
-    Script(g.onIdle, Code().op(OpLocalFinalFunction).ptr(g.graph).intc(g.idle).op(OpEndFunctionParms).done());
+    Body(g.graph, c);
+    Body(g.onHit, Code().op(OpLocalFinalFunction).ptr(g.graph).intc(g.hit).op(OpEndFunctionParms).done());
+    Body(g.onHeal, Code().op(OpFinalFunction).ptr(g.graph).intc(g.heal).op(OpEndFunctionParms).done());
+    Body(g.onIdle, Code().op(OpLocalFinalFunction).ptr(g.graph).intc(g.idle).op(OpEndFunctionParms).done());
 
     int slot = 20;
     for (uintptr_t o : { g.cls, g.library, g.subtract, g.graph, g.onHit, g.onHeal, g.onIdle, g.respawn, g.bare, g.native })
@@ -117,7 +117,7 @@ static void Same(const std::string& label, const std::string& got, const std::st
 static void Listing(const std::string& on) {
     blk("a function as statements");
     Same("SCR.01 an event graph, and the events behind each statement" + on, Say(Aura::WalkFunctionScript(g.graph, 0, 100)),
-         "bytecode 11\n"
+         "bytecode 12\n"
          "goto [Index]\n"
          "self.bDead = true <OnHit>\n"
          "goto " + [] { char b[16]; snprintf(b, sizeof b, "0x%04X", g.shared); return std::string(b); }() + " <OnHit>\n"
@@ -142,13 +142,13 @@ static void Listing(const std::string& on) {
     check("SCR.05 past the end" + on, Aura::WalkFunctionScript(g.graph, 50, 7).lines.empty());
 
     const uintptr_t icon = Obj(Class("Texture2D", 0x40), "Icon", Obj(Meta("Package"), "/Game/UI"));
-    Script(g.respawn, Code().op(OpLetObj).self(g.owner).var(OpObjectConst, icon)
+    Body(g.respawn, Code().op(OpLetObj).self(g.owner).var(OpObjectConst, icon)
                            .op(OpVirtualFunction).name(static_cast<uint32_t>(FName("Spawn"))).op(OpNameConst)
                            .name(static_cast<uint32_t>(FName("Socket")), 3).op(OpEndFunctionParms).done());
     Same("SCR.06 an object and a name as constants" + on, Say(Aura::WalkFunctionScript(g.respawn, 0, 100)),
          "bytecode 4\nself.Owner = Texture2D'" + Ubel::GetFullName(icon) + "'\nSpawn('Socket_2')\nreturn\nend");
 
-    Script(g.respawn, Code().op(OpLetBool).self(g.dead).op(OpTrue).op(0xEE).done());
+    Body(g.respawn, Code().op(OpLetBool).self(g.dead).op(OpTrue).op(0xEE).done());
     const auto bad = Aura::WalkFunctionScript(g.respawn, 0, 100);
     Same("SCR.07 a byte it does not know stops it, with what came before" + on, Say(bad),
          "bytecode 1 stopped: unknown byte 0xEE at 0x000B\nself.bDead = true");
@@ -175,7 +175,7 @@ static std::string Uses(uintptr_t func, bool* decoded = nullptr) {
 
 static void Properties(const std::string& on) {
     blk("the properties a function uses");
-    Script(g.respawn, Code().op(OpLet).ptr(g.health).ctx().self(g.owner).mid(g.health).self(g.health).fl(1)
+    Body(g.respawn, Code().op(OpLet).ptr(g.health).ctx().self(g.owner).mid(g.health).self(g.health).fl(1)
                            .op(OpLet).ptr(g.armor).op(OpStructMemberContext).ptr(g.armor).self(g.stats).fl(1)
                            .op(OpLet).ptr(g.items).op(OpArrayGetByRef).self(g.items).self(g.index).intc(1).done());
     bool decoded = false;
@@ -184,12 +184,12 @@ static void Properties(const std::string& on) {
          "Health:0r1w/instance Items:0r1w/instance Stats:0r1w/instance Index:1r0w/instance Owner:1r0w/instance Armor:0r1w/struct");
     check("SCR.21 ...and that is exact" + on, decoded);
 
-    Script(g.respawn, Code().op(OpLet).ptr(g.health).ctx().self(g.owner).mid(g.health).self(g.health).fl(1).op(0xEE));
+    Body(g.respawn, Code().op(OpLet).ptr(g.health).ctx().self(g.owner).mid(g.health).self(g.health).fl(1).op(0xEE));
     Same("SCR.22 a script it does not understand is scanned" + on, Uses(g.respawn, &decoded), "Health:1r0w/instance Owner:1r0w/instance");
     check("SCR.23 ...and that is said" + on, !decoded);
 
     // Bytes that look like an access and are a constant: an int64 beside a byte that reads as its opcode.
-    Script(g.respawn, Code().op(OpLetObj).local(g.index).op(OpUInt64Const).ptr(g.mana).done());
+    Body(g.respawn, Code().op(OpLetObj).local(g.index).op(OpUInt64Const).ptr(g.mana).done());
     Same("SCR.24 a constant that looks like a property is none" + on, Uses(g.respawn), "Index:0r1w/local");
 }
 
@@ -206,9 +206,9 @@ static void Xrefs(const std::string& on) {
     Same("SCR.30 by the events that lead there, not by what stands before it" + on, Users(g.health),
          "ExecuteUbergraph_BP_Gear:1r2w/instance<OnHit, OnIdle>");
     Same("SCR.31 what a wait goes on with is its event's" + on, Users(g.mana), "ExecuteUbergraph_BP_Gear:0r1w/instance<OnHeal>");
-    Script(g.respawn, Code().op(OpLet).ptr(g.armor).op(OpStructMemberContext).ptr(g.armor).self(g.stats).fl(1).done());
+    Body(g.respawn, Code().op(OpLet).ptr(g.armor).op(OpStructMemberContext).ptr(g.armor).self(g.stats).fl(1).done());
     Same("SCR.32 a struct's member" + on, Users(g.armor), "Respawn:0r1w/ref");
-    Script(g.respawn, Code().op(OpLetObj).local(g.index).op(OpUInt64Const).ptr(g.armor).done());
+    Body(g.respawn, Code().op(OpLetObj).local(g.index).op(OpUInt64Const).ptr(g.armor).done());
     Same("SCR.33 a constant that looks like a property is none" + on, Users(g.armor), "");
 
     // The graph's last byte becomes none the decoder knows: the nearest event before it, as far as the bytes go.

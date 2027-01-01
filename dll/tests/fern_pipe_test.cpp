@@ -4421,6 +4421,15 @@ static void Links() {
     hit = of(c.Ask("walk_function_props", { { "func_addr", Hex(fOther) } }), "props", "name", "Wear");
     check("LINK.36 ...seen from the function too", Get(hit, "/occurrences", 0) == 1 && Str(hit, "/scope") == "instance", hit.dump());
     whole("LINK.17 what native code touches", c.Ask("walk_function_props", { { "func_addr", Hex(fNative) } }));
+    {
+        const json s = c.Ask("walk_function_script", { { "func_addr", Hex(fSet) } });
+        check("LINK.38 a script as statements", Ok(s) && Str(s, "/method") == "bytecode" && Get(s, "/complete", false) && Get(s, "/total", 0) == 2 && Len(s, "lines") == 2
+              && Str(s, "/lines/0/text") == "self.Wear = 1" && Str(s, "/lines/0/op") == "Let" && Get(s, "/lines/0/at", -1) == 0 && !Body(s)["lines"][0].contains("calls")
+              && Str(s, "/func_name") == "SetWear" && Str(s, "/owner_class") == Ubel::GetName(cGear) && !Body(s).contains("stop"), Body(s).dump());
+        const json h = c.Ask("walk_function_script", { { "func_addr", Hex(fHit) }, { "limit", 1 } });
+        check("LINK.39 ...one it does not know to the end, and where that was", Ok(h) && !Get(h, "/complete", true) && Get(h, "/stop_at", -1) > 0 && Str(h, "/stop") != "" && Len(h, "lines") == 0, Body(h).dump());
+        check("LINK.40 a native function has none", Str(c.Ask("walk_function_script", { { "func_addr", Hex(fNative) } }), "/method") == "native" && Err(c.Ask("walk_function_script")) == "Missing func_addr");
+    }
     whole("LINK.18 a Blueprint function with no script is not read as native", c.Ask("walk_function_props", { { "func_addr", Hex(fEmpty) } }));
     whole("LINK.19 where native code is", c.Ask("get_function_code_addr", { { "func_addr", Hex(fNative) } }));
 
