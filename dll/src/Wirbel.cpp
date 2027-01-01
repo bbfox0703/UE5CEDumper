@@ -62,9 +62,9 @@ Marker s_markers[Grimoire::TELEPORT_SLOTS];
 // bad teleport is undoable.
 Marker s_lastMarker;
 
-// A setter of the jump under way timed out and is still queued, so the pawn may yet move. Under s_opMutex; cleared by
-// SaveLastImpl, set by InvokeMove.
-bool s_jumpStillQueued = false;
+// A setter of the jump under way failed without proving that the pawn stayed: it is still queued, or it faulted inside
+// the game, possibly after the move. Under s_opMutex; cleared by SaveLastImpl, set by InvokeMove.
+bool s_jumpMayMovePawn = false;
 
 // BugIt slot — a single user-triggered pose stored by Wirbel::BugItSave and
 // recalled by Wirbel::BugItGo (UE BugIt/BugItGo semantics). Distinct from the
@@ -265,17 +265,21 @@ bool ReturnedTrue(const FunctionInfo& fi, const std::vector<uint8_t>& buf) {
                                   static_cast<uint32_t>(buf.size()));
 }
 
+// What a ProcessEvent call that faulted answers, through the queue and directly.
+constexpr int32_t kInvokeFaulted = -4;
+
 // Invoke for a setter that moves the pawn. [TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]
 // Free pawn: a call that timed out stays queued, and lands where the raw write put the pawn -- with the transform
 // update that write cannot do. Attached pawn: there is no raw write, so the jump is refused, and a call that ran later
 // would move a pawn its caller was told had not moved.
 [[nodiscard]] int32_t InvokeMove(uintptr_t instance, const FunctionInfo& fi, std::vector<uint8_t>& buf, bool attached) {
     if (buf.empty()) buf.resize(1, 0);
-    if (attached)
-        return UE5_CallProcessEventOrDrop(instance, fi.address, reinterpret_cast<uintptr_t>(buf.data()),
-                                          static_cast<uint32_t>(buf.size()));
-    const int32_t rc = Invoke(instance, fi, buf);
-    if (rc == Stark::kInvokeTimedOutStillQueued) s_jumpStillQueued = true;
+    const int32_t rc = attached
+        ? UE5_CallProcessEventOrDrop(instance, fi.address, reinterpret_cast<uintptr_t>(buf.data()),
+                                     static_cast<uint32_t>(buf.size()))
+        : Invoke(instance, fi, buf);
+    const bool stillQueued = !attached && rc == Stark::kInvokeTimedOutStillQueued;
+    if (stillQueued || rc == kInvokeFaulted) s_jumpMayMovePawn = true;
     return rc;
 }
 
@@ -1415,7 +1419,7 @@ struct UndoPoint {
     bool stored = false;   // this jump replaced it
 };
 [[nodiscard]] UndoPoint SaveLastImpl() {
-    s_jumpStillQueued = false;
+    s_jumpMayMovePawn = false;
     UndoPoint undo{ s_lastMarker, false };
     Marker m{};
     const bool readOk =
@@ -1438,10 +1442,10 @@ struct UndoPoint {
 }
 
 // The jump is over. One that failed and moved nothing is not a jump: "Recall last" still returns to the place before the
-// previous one. A setter left queued will move the pawn, so the slot then keeps the pose before this jump.
+// previous one. Where a setter may still move the pawn, or may have, the slot keeps the pose before this jump.
 // [TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]
 void EndJump(const UndoPoint& undo, int32_t rc) {
-    if (rc == TP_OK || !undo.stored || s_jumpStillQueued) return;
+    if (rc == TP_OK || !undo.stored || s_jumpMayMovePawn) return;
     s_lastMarker = undo.before;
     LOG_INFO("Teleport: last position put back -- the jump failed (rc=%d) and moved nothing", rc);
 }

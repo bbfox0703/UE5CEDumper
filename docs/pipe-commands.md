@@ -4121,7 +4121,7 @@ Teleports the pawn to a saved marker, or to an explicit pose when `x`, `y` and `
 
 **Errors and notes**
 - Marker form refusals, in this order: -6 empty slot or slot out of range; -16 the marker was saved from a parent-relative read (also with `force`); -7 different map (send `force: true` to override). A refusal moves nothing and does not change the "last" slot.
-- A jump that then fails (`code` -4, -5 or -10) and moved nothing does not change the "last" slot either. On an attached pawn a -5 is final: the move does not run later. On a free pawn a setter that timed out stays queued and runs when the game goes on.
+- A jump that then fails (`code` -4, -5 or -10) and moved nothing does not change the "last" slot either; if a setter may have moved the pawn before it failed, or still may, the slot holds the pose before the jump. On an attached pawn a -5 is final: the move does not run later. On a free pawn a setter that timed out stays queued and runs when the game goes on.
 - If only one or two of `x`, `y`, `z` are sent, the marker form is used.
 
 **Example**

@@ -203,7 +203,8 @@ grep for here.
 - ✅ `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]` (LOW) **Done 2027-01-01, red then green (`wirbel_teleport_test` MOVE.08,
   LAST.06).** (1) A jump refused on an attached pawn because the game did not answer no longer happens later: its calls are
   dropped when their wait ends. On a free pawn they stay queued, as they land where the raw write put it and bring the
-  drawn character along. (2) A jump that failed and moved nothing (-4, -5, -10) leaves the *last* slot as it was. A jump the
+  drawn character along. (2) A jump that failed and moved nothing (-4, -5, -10) leaves the *last* slot as it was. Where a setter may
+  still move the pawn (queued), or may have (it faulted inside the game), the slot holds the pose before the jump. A jump the
   game undid (`code` 0, `tier` 0) still replaces it: its calls ran, and the pawn may have ended up elsewhere.
 - ✅ `[FLY-CARD-IN-FORCE-2027-01-01]` (LOW, found by the review of the helper-built replies) **Done 2027-01-01, red then
   green; seen in the AOT build on DumperTest (3855).** A Fly or See-through that outlived the last UI, or that another

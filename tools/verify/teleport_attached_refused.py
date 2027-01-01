@@ -10,7 +10,8 @@ On DumperTest, with l78_parentrel_arm.py's attachment (KeepWorld, onto a StaticM
   2. attached, game running: the same, since a world-space setter moves it;
   3. attached, game thread suspended: every setter times out. Code -5, tier 0, and the root's RelativeLocation keeps its
      bytes. Writing the world position there would throw the pawn by the parent's own position. The "last" slot keeps
-     the place an earlier jump left in it;
+     the place an earlier jump left in it -- but it would here without the put-back too, as the pose before the jump
+     reads parent-relative while the game does not answer. What proves the put-back is wirbel_teleport_test LAST.06;
   4. game thread running again: the pawn is still where it was, so the refused jump did not happen late.
 The game thread is resumed, the pawn detached and the timeout restored whatever happens.
 """
