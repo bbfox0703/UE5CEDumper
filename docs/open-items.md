@@ -82,7 +82,6 @@ Wanted, not built.
 |---|---|---|---|---|
 | `[COMMENT-NO-HISTORY-2026-11-18]` | LOW | Comments in .csproj, CMake and .md files beside the code were never swept for history; no gate covers them. | nothing | todo |
 | `[COMMENT-INTEGRITY-2026-09-26]` | LOW | A per-module pass that checks comments against the code, and version tags on the 79 engine and CE line references. | nothing | todo |
-| `hand-maintained list of 8` | LOW | The CE Lua hygiene test feeds a hand-kept list of script generators, so Freeze, Invoke, Baked and others are not checked by it. | nothing | todo |
 | `[CLASSCACHE-FRONTED-2026-09-09]` | LOW | The bounded class cache sits behind an unbounded one, and no command forces a class layout to be read again. | nothing | todo |
 | `container prev-value refine (stable key)` | LOW | Changed / Unchanged on container items follows a raw address that can go stale; build a stable key only if someone asks. | nothing | todo |
 | `FieldPathProperty drill-down + Find Refs` | LOW | A single FieldPath field cannot be drilled into or found by Find References; array elements already show. | nothing | todo |

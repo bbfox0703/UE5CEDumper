@@ -486,7 +486,10 @@ public class CeLuaHygieneTests
     [MemberData(nameof(EveryGeneratedScript))]
     public void No_generator_breaks_a_mailbox_wait_silently(string name, string script)
     {
-        Assert.False(script.Contains("then break end", StringComparison.Ordinal),
+        // Only a script that waits has a wait to break: CE Find's walk up the record tree ends with a plain break.
+        bool waits = script.Contains("sleep(", StringComparison.Ordinal)
+                     || script.Contains("getTickCount", StringComparison.Ordinal);
+        Assert.False(waits && script.Contains("then break end", StringComparison.Ordinal),
             $"{name}: a mailbox wait ends with a bare 'then break end'. A timeout is an " +
             "error — set hadError (and say so) before breaking, or the auto-close hides it.");
 
@@ -517,7 +520,88 @@ public class CeLuaHygieneTests
         data.Add("Foreground", ForegroundScriptGenerator.Generate());
         data.Add("DebugCamera", DebugCameraScriptGenerator.Generate());
         data.Add("Dissect", DissectScriptGenerator.Generate());
+        data.Add("AdjustedSymbol", AdjustedSymbolScriptGenerator.Generate(
+            "gobjects_addr", "Game.exe", "48 8B 05 ?? ?? ?? ??", 3, 7, -0x10));
+        data.Add("CeAutorun", CeAutorunScriptGenerator.Generate(@"D:\UE5Dumper.dll"));
+        data.Add("CeFind", CeFindScriptGenerator.Build());
+        data.Add("CeInject", CeInjectScriptGenerator.Generate(@"D:\UE5Dumper.dll"));
+        data.Add("CeInject.Reminder", CeInjectScriptGenerator.GenerateReminder());
+        data.Add("CoordLibrary", CoordLibraryScriptGenerator.Generate(
+            [new CoordEntry { Label = "Gate", X = 1, Y = 2, Z = 3 }], out _));
+        foreach (var t in Enum.GetValues<PointerQueryScriptGenerator.Target>())
+            data.Add($"PointerQuery.{t}", PointerQueryScriptGenerator.Generate(t));
+        data.Add("Freeze", FreezeScriptGenerator.Generate(new FreezeScriptParams
+        {
+            ClassName = "Hero", PropertyName = "Gold", PropertyOffset = 0x40,
+            UeTypeName = "IntProperty", PropertySize = 4, BoolFieldMask = 0, BoolNative = false, ValueLiteral = "9999",
+        }));
+        var amount = new FunctionParamModel { Name = "Amount", TypeName = "IntProperty", Size = 4, Offset = 0 };
+        data.Add("Invoke.NoArgs", InvokeScriptGenerator.Generate("Hero", "Heal", new FunctionInfoModel { Name = "Heal" }));
+        data.Add("Invoke.Args", InvokeScriptGenerator.Generate("Hero", "GiveGold",
+            new FunctionInfoModel { Name = "GiveGold", ParmsSize = 4, NumParms = 1, Params = [amount] }));
+        data.Add("Baked", BakedScriptGenerator.Generate("Hero", "Heal", 24, new List<BakedParamValue>()));
+        data.Add("Baked.Verify", BakedScriptGenerator.Generate("Hero", "Heal", 24, new List<BakedParamValue>(),
+            returnParam: new BakedParamValue("ReturnValue", "IntProperty", 4, 16, "0"), verifyReturn: true));
+        foreach (var e in StandaloneTrainerScriptGenerator.Generate(new TrainerOffsets
+                 {
+                     Code = 1, Chain = new List<TrainerChainHop>(),
+                     PawnToRoot = 0x150, RootToRelLoc = 0x128, FVectorWidth = 12,
+                     PawnToCmc = 0x2F8, WalkSpeedOff = 0x248, GravityOff = 0x1C0, JumpOff = 0x250,
+                     PawnToController = 0x108, MoveModeOff = 0x201, VelocityOff = 0x160, VelocitySize = 12,
+                     CtrlRotOff = 0x2A0, CtrlRotSize = 12,
+                 }))
+            data.Add("StandaloneTrainer." + e.Description, e.Script);
         return data;
+    }
+
+    private static List<string> GeneratorsFed() => EveryGeneratedScript()
+        .Select(r => r.Data.Item1.Split('.')[0]).Distinct().ToList();
+
+    /// <summary>The list above names its rows after the generator, so one that nobody added to it fails here. The names
+    /// come from the assembly: a generator in any file counts.</summary>
+    [Fact]
+    public void Every_script_generator_is_in_the_list()
+    {
+        const string suffix = "ScriptGenerator";
+        var all = typeof(TeleportScriptGenerator).Assembly.GetTypes()
+            .Where(t => !t.IsNested && t.Name.EndsWith(suffix, StringComparison.Ordinal))
+            .Select(t => t.Name[..^suffix.Length]).ToList();
+
+        Assert.True(all.Count >= 19, $"only {all.Count} generators found: the search itself is broken");
+        Assert.Equal(all.Order(StringComparer.Ordinal), GeneratorsFed().Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A Lua local does not cross from [ENABLE] to [DISABLE], so each block that logs declares the gate itself,
+    /// and before its first use.</summary>
+    [Theory]
+    [MemberData(nameof(EveryGeneratedScript))]
+    public void Every_block_that_logs_declares_its_own_gate(string name, string script)
+    {
+        int at = script.IndexOf("[DISABLE]", StringComparison.Ordinal);
+        string[] blocks = at < 0 ? [script] : [script[..at], script[at..]];
+        foreach (var block in blocks)
+        {
+            int use = block.IndexOf("dbg(", StringComparison.Ordinal);
+            if (use < 0) continue;
+            int gate = block.IndexOf("DEBUG = ", StringComparison.Ordinal);
+            Assert.True(gate >= 0 && gate < use, $"{name}: a block calls dbg() without declaring DEBUG before it");
+        }
+    }
+
+    /// <summary>The Lua Engine window is closed only when the run was quiet: a close no DEBUG test guards hides the log
+    /// of a user who asked for one.</summary>
+    [Theory]
+    [MemberData(nameof(EveryGeneratedScript))]
+    public void Every_close_of_the_lua_window_is_behind_the_debug_gate(string name, string script)
+    {
+        var lines = script.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!lines[i].Contains(CeLuaHygiene.CloseCall, StringComparison.Ordinal)) continue;
+            string near = string.Join('\n', lines[Math.Max(0, i - 2)..(i + 1)]);
+            Assert.True(near.Contains("DEBUG == 0", StringComparison.Ordinal),
+                $"{name}: line {i + 1} closes the Lua Engine window whatever DEBUG is:\n{near}");
+        }
     }
 
     [Fact]

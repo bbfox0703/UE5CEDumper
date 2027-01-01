@@ -6509,7 +6509,10 @@ re-scope the row to hole 1 or reopen holes 2/3 as work; **do not let a hole-1 gr
   property still holds because eviction went on the **by-value** cache only, and `Ubel.cpp:881-887`
   says exactly that. ⛔ But the argument now rests on a per-cache distinction, and **any future
   eviction on `s_walkClassExCache` turns every `const ClassInfo&` call site into a use-after-free.**
-- **B15** — `CeLuaHygieneTests.EveryGeneratedScript()` is a **hand-maintained list of 8** generator
+- ✅ **B15** — **closed 2027-01-01**: the list holds every generator, and `Every_script_generator_is_in_the_list` compares
+  it with the assembly, so a new one that nobody adds fails. Two more rules run over all of them (a block that logs
+  declares its own DEBUG gate; the Lua window is closed only behind it). None of the added generators broke a rule.
+  As filed: `CeLuaHygieneTests.EveryGeneratedScript()` is a **hand-maintained list of 8** generator
   families; `ls *ScriptGenerator*.cs` has **14**. Six (Freeze, PointerQuery, CoordLibrary, Baked,
   StandaloneTrainer, Invoke) are never fed to it, and `CeMailboxBailoutTests.MailboxScripts()` omits
   Teleport. ⭐ The world is currently clean (`grep -rn "then break end"` → one comment), so this is
