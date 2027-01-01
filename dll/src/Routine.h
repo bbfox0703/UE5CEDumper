@@ -433,6 +433,10 @@ public:
         if (m_met.size() >= kMax) m_met.erase(m_met.begin());
         m_met.emplace_back(id, Met{ base, held });
     }
+    void Forget(uintptr_t obj) {
+        const OwnerId id = IdentifyOwner(obj);
+        std::erase_if(m_met, [&](const auto& m) { return m.first == id; });
+    }
     void Clear() { m_met.clear(); }
 
 private:

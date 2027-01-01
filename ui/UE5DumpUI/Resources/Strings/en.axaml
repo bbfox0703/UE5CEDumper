@@ -1807,7 +1807,7 @@
     <sys:String x:Key="str.TP.GmRefresh">↻</sys:String>
     <sys:String x:Key="str.TP.GmCopyScript">Add to CE</sys:String>
     <sys:String x:Key="str.Tip.TP.GmOn">Turn God Mode ON (clear bCanBeDamaged). Idempotent; the DLL re-asserts the bit every ~300 ms so it survives respawns.</sys:String>
-    <sys:String x:Key="str.Tip.TP.GmOff">Turn God Mode OFF (restore bCanBeDamaged) and stop the re-assert worker.</sys:String>
+    <sys:String x:Key="str.Tip.TP.GmOff">Turn God Mode OFF: the flags it changed on the pawn are put back, and the re-assert worker stops. A pawn the game itself protects (a cutscene, a tutorial) stays protected; press again, with nothing held, to set its bCanBeDamaged anyway.</sys:String>
     <sys:String x:Key="str.Tip.TP.GmRefresh">Re-read the live God Mode state. ON = held; ON (pending) = armed, no pawn yet; ON (contested) = the game just reset it and the hold takes it back; ON (not held) = immune, but not by us; OFF = can be damaged; Unknown = no pawn and nothing requested.</sys:String>
     <sys:String x:Key="str.Tip.TP.GmCopyScript">Add a self-contained Cheat Engine AA record (tick = ON, untick = OFF) that drives God Mode via the DLL mailbox. Pushed straight into CE via AOBMaker, or copied as paste-able CE memory-record XML if AOBMaker isn't connected (right-click the address list → Paste). Works offline — no pipe / UI connection needed.</sys:String>
 
@@ -1831,6 +1831,7 @@
     <sys:String x:Key="str.Force.TemplatesOnly">Only templates of {0} exist right now ({1}: class default objects and their subobjects), and a Force never writes a template, since every later spawn copies it. To change one anyway, edit its address from the Instances tab.</sys:String>
     <sys:String x:Key="str.TP.StArmed">⏳ Hold @0 on {0} is ARMED but holding nothing yet — no live instance of {1} or any subclass exists right now. It applies as soon as one spawns; Reset releases it.</sys:String>
     <sys:String x:Key="str.TP.StGodModeNotWritten">⚠ Force {0}: the pawn was found, but its protection flag could not be written (DLL error {1}).</sys:String>
+    <sys:String x:Key="str.TP.StGodModeOffGameOwn">✓ God Mode is off: nothing is held any more. The game itself keeps this pawn from being damaged; press Force OFF again to end that too.</sys:String>
     <sys:String x:Key="str.TP.StGodModeOffNoPawn">✓ God Mode is off: nothing is held any more. There was no pawn to set back (it is made as the game makes it).</sys:String>
     <sys:String x:Key="str.TP.StHeldPending">Held at {0}×, and nothing to hold it on right now (menu or loading): the next pawn or level gets it.</sys:String>
     <sys:String x:Key="str.TP.StDirHeldPending">Held, and no pawn to hold it on right now (menu or loading): the next one gets it.</sys:String>

@@ -3191,6 +3191,19 @@ public class TeleportViewModelTests
         Assert.Contains("will apply once a pawn exists", vm.StatusText);
     }
 
+    // [GODMODE-OFF-STRIPS-GAME-PROTECTION] The pawn the game protects itself stays so after an OFF, which is a success.
+    [Fact]
+    public async Task ForceGodModeOff_OnAPawnTheGameProtects_SaysWhoseItIs()
+    {
+        var vm = CreateVm(new FakeDumpService { NextGodModeState = 1 }, out _);
+        vm.SetConnected(true);
+
+        await vm.ForceGodModeOffCommand.ExecuteAsync(null);
+        Assert.Equal("ON (not held)", vm.GodModeState);
+        Assert.StartsWith("✓", vm.StatusText);
+        Assert.Contains("The game itself keeps this pawn from being damaged", vm.StatusText);
+    }
+
     [Fact]
     public async Task GravDir_unavailable_when_not_reflected()
     {

@@ -1977,6 +1977,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             {
                 1 when wantOn  => "✓ God Mode forced ON (bCanBeDamaged = false).",
                 0 when !wantOn => "✓ God Mode forced OFF.",
+                1 when !wantOn => Res.Get("str.TP.StGodModeOffGameOwn"),
                 Constants.OverrideHeldWriteFailedResult => Res.Format("str.TP.StGodModeNotWritten", want, state),
                 // An OFF is stored nowhere [GODMODE-OFF-NO-PAWN-2026-12-29].
                 < 0 when !wantOn => Res.Get("str.TP.StGodModeOffNoPawn"),

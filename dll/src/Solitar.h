@@ -115,7 +115,7 @@ inline bool PickBoolBits(const uint8_t (*quads)[4], const bool* readOk, int n, B
 // Generic damage/invincibility flag matcher (T2 in docs/godmode-spec.md).
 // Given an ALREADY-LOWERCASED reflected bool property name, return true when it
 // is a known damage/invincibility flag and set outProtect to the value that
-// means "protected" (what GodMode ON writes; OFF writes the inverse). Universal
+// means "protected" (what GodMode ON writes). Universal
 // keyword table — no per-game config, same philosophy as PropertyScoringTable.
 // Pure — covered by dll_helpers_test. Deliberately conservative: only
 // unambiguous receive-damage / invincibility terms (NOT bare "candamage" /
@@ -144,7 +144,10 @@ inline bool MatchProtectionBool(const std::string& nameLower, bool& outProtect) 
 
 // Turn GodMode on/off. GodMode ON ⇒ AActor::bCanBeDamaged set FALSE. Applies to
 // the live pawn immediately and starts/stops the re-assert worker. Returns the
-// OBSERVED live state (1/0) or a negative ProtectResult.
+// OBSERVED live state (1/0) or a negative ProtectResult. OFF puts back the flags
+// this hold changed on the pawn; one the game had protected itself stays so, and
+// the answer is then 1. An OFF with nothing held and nothing to put back sets
+// bCanBeDamaged alone: the pawn can be damaged. [GODMODE-OFF-STRIPS-GAME-PROTECTION]
 [[nodiscard]] int32_t SetGodMode(bool on);
 
 // Read the OBSERVED GodMode state on the live pawn (1 = immune, 0 = can be

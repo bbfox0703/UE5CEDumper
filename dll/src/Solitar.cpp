@@ -31,6 +31,7 @@
 #include "Routine.h"   // Routine::ReassertLoop — shared sliced-sleep + guarded tick
 #include "Ubel.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -78,6 +79,18 @@ std::vector<BoolTarget> s_targets;
 // (DynOff::FamilyCacheKey): an offsets probe retires the epoch, so targets read under the offsets it replaced are read
 // again -- after a GObjects replacement, say, whose decoy session read them under defaults.
 uintptr_t               s_targetsKey = 0;
+
+// [GODMODE-OFF-STRIPS-GAME-PROTECTION] Per pawn, the flags the hold found unprotected and changed: what an OFF has to
+// put back. A flag that read protected already is the game's (a cutscene's, a tutorial's) and is in no list; one the game
+// clears during the hold reads unprotected at the next tick and joins it. A pawn an OFF did not reach stays here, so an
+// OFF on the way back still puts it right. Guarded by s_mutex.
+struct FlagKey {
+    int32_t byteOffset = 0;      // in the pawn
+    uint8_t mask = 0;
+    bool operator==(const FlagKey&) const = default;
+};
+using FlagKeys = std::vector<FlagKey>;
+Routine::OwnerBases<FlagKeys> s_changed;
 
 // ---- low-level reads (copied from Wirbel; public APIs only) ----
 
@@ -242,17 +255,18 @@ void BuildTargets(uintptr_t pawnClass, bool verbose) {
 }
 
 // Apply the desired GodMode state to the live pawn. Caller MUST hold s_mutex.
-// Writes EVERY cached protection target (bCanBeDamaged + any invincibility bool
-// the generic scan matched on the pawn class): ON ⇒ each bool's "protect" value, OFF ⇒
-// the inverse (its normal-gameplay value). Returns the OBSERVED godmode state
-// (1 = immune, 0 = can be damaged) from the canonical bCanBeDamaged target, or a
-// negative ProtectResult: PR_ERR_WRITE when it takes no write, PR_ERR_REFLECT when it
-// cannot be read. On a pawn without that target, the desired state once any other took it.
-// verbose: log the scan + summary (once per explicit
+// ON writes EVERY cached protection target (bCanBeDamaged + any invincibility bool
+// the generic scan matched on the pawn class) to its "protect" value. OFF writes the
+// inverse to the ones s_changed has for this pawn and reads the others; `force` (an OFF
+// with nothing held) writes bCanBeDamaged when there are none. Returns the OBSERVED
+// godmode state (1 = immune, 0 = can be damaged) from the canonical bCanBeDamaged
+// target, or a negative ProtectResult: PR_ERR_WRITE when it takes no write,
+// PR_ERR_REFLECT when it cannot be read. On a pawn without that target, whether any
+// other protects it. verbose: log the scan + summary (once per explicit
 // toggle). outDrifted (opt): set true when any target had drifted from the
 // desired value on entry (the game reverted our write — a hint it uses
 // value-based health, not these flags).
-int32_t ApplyGodNowLocked(bool verbose, bool* outDrifted = nullptr) {
+int32_t ApplyGodNowLocked(bool verbose, bool* outDrifted = nullptr, bool force = false) {
     if (outDrifted) *outDrifted = false;
     PawnRef p;
     int32_t rc = ResolvePawnRef(p);
@@ -271,25 +285,34 @@ int32_t ApplyGodNowLocked(bool verbose, bool* outDrifted = nullptr) {
     bool desiredOn = s_wantGod.load();
     bool anyDrift = false;
     int32_t canonical = PR_OK, others = PR_ERR_REFLECT;
-    bool hasCanonical = false;
+    bool hasCanonical = false, putBack = true;
+    FlagKeys changed;
+    if (const auto* met = s_changed.Find(p.pawn)) changed = met->base;
+    force = force && changed.empty();
 
     for (const auto& t : s_targets) {
-        uintptr_t byteAddr = p.pawn + static_cast<uintptr_t>(t.fieldOffset) + t.bits.byteOff;
+        const FlagKey key{ t.fieldOffset + t.bits.byteOff, t.bits.fieldMask };
+        const bool ours = std::find(changed.begin(), changed.end(), key) != changed.end();
+        uintptr_t byteAddr = p.pawn + static_cast<uintptr_t>(key.byteOffset);
         hasCanonical |= t.isCanBeDamaged;
         uint8_t b = 0;
         if (!Macht::ReadSafe(byteAddr, b)) {
             if (t.isCanBeDamaged) canonical = PR_ERR_REFLECT;
+            putBack &= !ours;
             continue;
         }
-        bool want = desiredOn ? t.protect : !t.protect;   // ON = protect, OFF = normal
-        if (ReadBoolValue(b, t.bits) != want) {
+        const bool want = desiredOn ? t.protect : !t.protect;   // ON = protect, OFF = normal
+        const bool mayWrite = desiredOn || ours || (force && t.isCanBeDamaged);
+        if (mayWrite && ReadBoolValue(b, t.bits) != want) {
             anyDrift = true;
             uint8_t nb = WriteBoolValue(b, t.bits, want);
             if (!Macht::WriteBytes(byteAddr, &nb, 1)) {
                 if (t.isCanBeDamaged) canonical = PR_ERR_WRITE;
                 else if (others < 0)  others = PR_ERR_WRITE;
+                putBack &= !ours;
                 continue;
             }
+            if (desiredOn && !ours) changed.push_back(key);
         }
         if (t.isCanBeDamaged) {
             uint8_t after = 0;
@@ -297,8 +320,14 @@ int32_t ApplyGodNowLocked(bool verbose, bool* outDrifted = nullptr) {
                                                            : !desiredOn;
             canonical = canDmg ? 0 : 1;   // godmode = NOT can-be-damaged
         } else {
-            others = desiredOn ? 1 : 0;
+            const bool protects = desiredOn || (!mayWrite && ReadBoolValue(b, t.bits) == t.protect);
+            others = (std::max)(others, protects ? 1 : 0);
         }
+    }
+    if (desiredOn) {
+        if (!changed.empty()) s_changed.Remember(p.pawn, changed, {});
+    } else if (putBack) {
+        s_changed.Forget(p.pawn);
     }
     const int32_t observed = hasCanonical ? canonical : others;
     if (outDrifted) *outDrifted = anyDrift;
@@ -313,9 +342,9 @@ int32_t ApplyGodNowLocked(bool verbose, bool* outDrifted = nullptr) {
 
 // God mode is no longer wanted: puts the pawn's own bits back. Answers as ApplyGodNowLocked.
 int32_t ReleaseGodLocked() {
-    s_wantGod.store(false);
+    const bool held = s_wantGod.exchange(false);
     const Tot::CancelContextScope restoring(Routine::RestoreContext());
-    return ApplyGodNowLocked(/*verbose=*/true);
+    return ApplyGodNowLocked(/*verbose=*/true, nullptr, /*force=*/!held);
 }
 
 // ---- re-assert worker ----
