@@ -116,6 +116,11 @@ public interface IDumpService
     // cap survives once the noise classes ahead of it are excluded. The response
     // carries a full-pool class histogram (ClassHistogram / ClassDistinct) that
     // includes excluded classes so the picker can still untick them.
+    /// <summary>[INVOKE-PICKER-DERIVED] The live objects that ARE of <paramref name="baseClassName"/>: of the class or of
+    /// one derived from it, no template among them. A DLL older than the option answers
+    /// <see cref="FindInstancesAsync"/>'s name test instead, and <see cref="FindInstancesResult.Derived"/> is then false.</summary>
+    Task<FindInstancesResult> FindInstancesDerivedFromAsync(string baseClassName, int limit = Constants.InstancePickerRows, CancellationToken ct = default);
+
     Task<FindInstancesResult> FindInstancesAsync(string className, bool exactMatch = false, int limit = 500, bool newestFirst = false, string nameFilter = "", IReadOnlyList<string>? excludeClasses = null, CancellationToken ct = default);
 
     /// <summary>

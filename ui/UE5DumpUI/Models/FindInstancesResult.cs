@@ -22,6 +22,9 @@ public sealed class FindInstancesResult
     /// or narrows, rather than trusting a partial list.</summary>
     public bool Truncated { get; init; }
 
+    /// <summary>The rows were found by derivation from the class asked for, not by a class name that contains it.</summary>
+    public bool Derived { get; init; }
+
     /// <summary>The scan stopped before it had read every object, so a match may lie past what was read.
     /// False from a DLL that does not say.</summary>
     public bool Aborted { get; init; }

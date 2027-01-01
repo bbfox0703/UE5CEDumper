@@ -823,11 +823,28 @@ public sealed class DumpService : IDumpService
         };
         // Server-side class-noise exclusion (omitted from the wire when empty).
         AttachExcludeClasses(req, excludeClasses);
-        var res = await _pipe.SendAsync(req, ct);
+        return ParseInstances(await _pipe.SendAsync(req, ct));
+    }
+
+    public async Task<FindInstancesResult> FindInstancesDerivedFromAsync(string baseClassName, int limit = Constants.InstancePickerRows, CancellationToken ct = default)
+    {
+        var req = new JsonObject
+        {
+            ["cmd"] = "find_instances",
+            ["class_name"] = baseClassName,
+            ["derived"] = true,
+            ["limit"] = limit,
+        };
+        return ParseInstances(await _pipe.SendAsync(req, ct));
+    }
+
+    private static FindInstancesResult ParseInstances(JsonObject res)
+    {
         CheckResponse(res);
 
         var result = new FindInstancesResult
         {
+            Derived = res["derived"]?.GetValue<bool>() ?? false,
             Scanned = res["scanned"]?.GetValue<int>() ?? 0,
             NonNull = res["non_null"]?.GetValue<int>() ?? 0,
             Named = res["named"]?.GetValue<int>() ?? 0,

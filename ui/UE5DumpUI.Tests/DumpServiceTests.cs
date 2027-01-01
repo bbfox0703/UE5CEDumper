@@ -1571,6 +1571,30 @@ public class DumpServiceTests
         Assert.False(result.GameInstanceOk);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // a DLL older than the option: it answers the name test and does not say "derived"
+    public async Task FindInstancesDerivedFrom_AsksByDerivation_AndSaysWhetherItWasAnswered(bool knows)
+    {
+        JsonObject? sent = null;
+        _pipe.SetHandler(req =>
+        {
+            sent = (JsonObject)req.DeepClone();
+            var res = new JsonObject
+            {
+                ["ok"] = true, ["truncated"] = true,
+                ["instances"] = new JsonArray(new JsonObject { ["addr"] = "0x10", ["name"] = "Hero_1", ["class"] = "BP_Hero_C" }),
+            };
+            if (knows) res["derived"] = true;
+            return res;
+        });
+
+        var r = await CreateService().FindInstancesDerivedFromAsync("Character", 7, TestContext.Current.CancellationToken);
+
+        Assert.Equal(("find_instances", "Character", true, 7), ((string?)sent!["cmd"], (string?)sent["class_name"], (bool?)sent["derived"], (int?)sent["limit"]));
+        Assert.Equal((knows, true, "BP_Hero_C"), (r.Derived, r.Truncated, Assert.Single(r.Instances).ClassName));
+    }
+
     [Fact]
     public async Task FindInstancesAsync_SendsNewestFirstFlag()
     {

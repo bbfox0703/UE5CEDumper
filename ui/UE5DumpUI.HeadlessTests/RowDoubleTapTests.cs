@@ -131,12 +131,42 @@ public class RowDoubleTapTests
     [Fact]
     public Task The_instance_picker_searches_by_derivation() => Headless.Run(() =>
     {
-        Finder.Derived = new FindInstancesResult { Instances = { Row("Hero_1") }, Scanned = 9 };
+        Finder.Derived = new FindInstancesResult { Instances = { Row("Hero_1") }, Scanned = 9, Derived = true };
         Finder.ByName = new FindInstancesResult();
         var (w, grid, status) = Picker("Character");
         Assert.Equal(new[] { "FindInstancesDerivedFromAsync(Character)" }, Finder.Asked);
         Assert.Single(grid.ItemsSource!.Cast<object>());
-        Assert.DoesNotContain("substring", status());
+        Assert.Contains("1 live object(s) of Character or of a class derived from it", status());
+        w.Close();
+
+        Finder.Derived = new FindInstancesResult { Instances = { Row("Hero_1") }, Derived = true, Truncated = true };
+        (w, _, status) = Picker("Character");
+        Assert.Contains("STOPPED at the 1-row cap", status());
+        w.Close();
+        Finder.Derived = new FindInstancesResult { Derived = true, Aborted = true };
+        (w, _, status) = Picker("Character");
+        Assert.Contains("SCAN CANCELLED", status());
+        Assert.DoesNotContain("No live object", status());
+        w.Close();
+
+        // Nothing alive: for the parameter's own class that is the answer; what the user typed is part of a name.
+        Finder.Derived = new FindInstancesResult { Derived = true };
+        Finder.ByName = new FindInstancesResult { Instances = { Row("Hero_1") } };
+        (w, grid, status) = Picker("Character");
+        Assert.Single(Finder.Asked);
+        Assert.Contains("No live object is of Character", status());
+        w.GetVisualDescendants().OfType<TextBox>().First().Text = "Hero";
+        w.GetVisualDescendants().OfType<Button>().Single(b => b.Content is "Refresh").RaiseEvent(new(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { "FindInstancesDerivedFromAsync(Hero)", "FindInstancesAsync(Hero)" }, Finder.Asked.Skip(1));
+        Assert.Contains("whose class name contains Hero", status());
+        Assert.Single(grid.ItemsSource!.Cast<object>());
+        w.Close();
+
+        // A DLL older than the option answered the name test.
+        Finder.Derived = new FindInstancesResult { Instances = { Row("Hero_1") } };
+        (w, _, status) = Picker("Character");
+        Assert.Contains("whose class name contains Character", status());
         w.Close();
     });
 }

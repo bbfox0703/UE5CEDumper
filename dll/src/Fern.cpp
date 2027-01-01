@@ -3800,13 +3800,22 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // (AND). Only an empty-empty request is rejected.
             if (className.empty() && nameFilter.empty())
                 return Renge::MakeError(id, "Missing class_name or name_filter").dump();
+            // Which objects ARE of the class, by derivation: a name that contains the class's answers another question
+            // (ActorComponent for Actor, and no BP_Hero_C). The name test's own options do not apply to it.
+            const bool derived = request.value("derived", false);
+            if (derived && className.empty())
+                return Renge::MakeError(id, "Missing class_name").dump();
 
             // buildHistogram=true: full-pool class tally + exclude-before-cap (the
             // pipe path always needs the picker histogram).
-            auto rset = Aura::FindInstancesByClass(className, exactMatch, limit, newestFirst, nameFilter, excludeClasses, /*buildHistogram=*/true);
+            int32_t derivedTotal = 0;   // asked for, so that `truncated` is exact
+            auto rset = derived
+                ? Aura::FindInstancesDerivedFrom(className, limit, 0, &derivedTotal)
+                : Aura::FindInstancesByClass(className, exactMatch, limit, newestFirst, nameFilter, excludeClasses, /*buildHistogram=*/true);
 
             // Diagnostic: if name resolution ratio is low, dump FNamePool state
-            if (rset.nonNull > 1000 && rset.named > 0) {
+            // (`named` of a derivation walk counts its matches, so there is no ratio to read there.)
+            if (!derived && rset.nonNull > 1000 && rset.named > 0) {
                 double namedRatio = static_cast<double>(rset.named) / rset.nonNull;
                 if (namedRatio < 0.70) {
                     Sein::Warn("PIPE:find", "Low name resolution ratio: %.1f%% (%d/%d) — running FNamePool diagnostics",
@@ -3840,6 +3849,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // mirroring the value-scan begin/refine responses.
             data["class_histogram"] = HistogramToJson(rset.classHistogram, kClassHistogramMaxRows);
             data["class_distinct"]  = rset.classDistinct;
+            if (derived) data["derived"] = true;   // a DLL that does not know the key answers the name test, and no such field
             // std::move — find_instances caps at 50000 rows.
             return Renge::MakeResponse(id, std::move(data)).dump();
         }

@@ -808,6 +808,11 @@
     <sys:String x:Key="str.Snapshot.Auto.AdjustQuota">Auto-adjust quota</sys:String>
     <sys:String x:Key="str.Tip.Snapshot.Auto.AdjustQuota">Off (default): total usage stays bound by the per-game quota; if the quota can only hold one snapshot while you want to keep more, auto snapshot stops. On: when the quota can't hold the wanted number of snapshots, it is raised to the next preset that fits (up to Unlimited). The free-disk-space guard is always the real ceiling regardless.</sys:String>
     <sys:String x:Key="str.Snapshot.Auto.Hint">Periodically capture snapshots unattended. This is a manual switch — it never auto-starts on connect or auto-resumes on the next launch; only the settings are remembered. Use Cancel to stop a running auto snapshot.</sys:String>
+    <!-- The Invoke dialog's object picker -->
+    <sys:String x:Key="str.InstancePicker.Derived">{0:N0} live object(s) of {1} or of a class derived from it — scanned {2:N0}</sys:String>
+    <sys:String x:Key="str.InstancePicker.Exact">{0:N0} object(s) of exactly {1} — scanned {2:N0}</sys:String>
+    <sys:String x:Key="str.InstancePicker.NoneAlive">No live object is of {0} or of a class derived from it right now. Type part of another class name to search by name.</sys:String>
+    <sys:String x:Key="str.InstancePicker.ByName">⚠ {0:N0} object(s) whose class name contains {1} — they may not be of the type this parameter takes</sys:String>
     <sys:String x:Key="str.Snapshot.Auto.KeepsFailing">Auto stopped: the last {0} captures were unusable (see the capture status). Captured {1} usable snapshot(s).</sys:String>
     <sys:String x:Key="str.Snapshot.Auto.Stopped">Auto snapshot stopped  ·  captured {0}</sys:String>
     <sys:String x:Key="str.Snapshot.Saved">Saved snapshots</sys:String>
