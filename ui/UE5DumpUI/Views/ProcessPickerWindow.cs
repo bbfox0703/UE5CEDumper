@@ -7,6 +7,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Views;
@@ -148,7 +149,7 @@ public sealed class ProcessPickerWindow : Window
                 return panel;
             }, supportsRecycling: false),
         };
-        _list.DoubleTapped += (_, _) => Accept();
+        _list.OnRowDoubleTapped(Accept);
         root.Children.Add(_list);
 
         Content = root;

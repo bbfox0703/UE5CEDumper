@@ -385,7 +385,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
         _grid.WireSortComparers(XrefSortComparers);
         _grid.SelectionChanged += (_, _) => UpdateSelectionButtons();
         UpdateSelectionButtons();
-        _grid.DoubleTapped += (_, _) => OnCopyClicked(null, null!);
+        _grid.OnRowDoubleTapped(() => OnCopyClicked(null, null!));
         root.Children.Add(_grid);
 
         Content = root;

@@ -387,7 +387,7 @@ public sealed class PropertyXrefDialog : ManagedDialogWindow
             _btnLocate.IsEnabled = has;
         };
         SyncDisasmButton();
-        _grid.DoubleTapped += (_, _) => OnCopyClicked(null, null!);
+        _grid.OnRowDoubleTapped(() => OnCopyClicked(null, null!));
 
         root.Children.Add(_grid);
 

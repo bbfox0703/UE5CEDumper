@@ -8,6 +8,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Views;
@@ -87,7 +88,7 @@ public sealed class PipeTargetPickerWindow : Window
                                                           supportsRecycling: false),
         };
         _list.SelectionChanged += (_, _) => _connect.IsEnabled = _list.SelectedItem is PipeTarget { IsLegacy: false };
-        _list.DoubleTapped += (_, _) => Accept();
+        _list.OnRowDoubleTapped(Accept);
         _list.SelectedItem = rows.FirstOrDefault(r => !r.IsLegacy);
         _connect.IsEnabled = _list.SelectedItem is PipeTarget { IsLegacy: false };
         root.Children.Add(_list);
