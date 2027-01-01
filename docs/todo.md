@@ -200,12 +200,11 @@ grep for here.
   moves got the world position written as its offset from the parent: now refused, seen on DumperTest (build 3855,
   `tools/verify/teleport_attached_refused.py`: code -5, tier 0, the offset keeps its bytes). A jump the game undoes was
   not seen on a running game: none here does it after the retry.
-- ⬜ `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]` (LOW, two leftovers of a jump that failed; both are older than that fix):
-  (1) a jump refused with -5 (the game thread did not answer) stays queued and still happens once the game goes on, as
-  every timed-out call does. On a free pawn that is wanted, as the raw write went to the same place; an attached pawn was
-  told that nothing moved. Seen with the same rig. `Stark::EnqueueInvoke`'s `dropIfAbandoned` would end it for the
-  attached case. (2) A jump that fails after its checks has already replaced the *last* slot, so "Recall last" no longer
-  leads to the place before. Keep the slot when -4, -5 or -10 comes back.
+- ✅ `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]` (LOW) **Done 2027-01-01, red then green (`wirbel_teleport_test` MOVE.08,
+  LAST.06).** (1) A jump refused on an attached pawn because the game did not answer no longer happens later: its calls are
+  dropped when their wait ends. On a free pawn they stay queued, as they land where the raw write put it and bring the
+  drawn character along. (2) A jump that failed and moved nothing (-4, -5, -10) leaves the *last* slot as it was. A jump the
+  game undid (`code` 0, `tier` 0) still replaces it: its calls ran, and the pawn may have ended up elsewhere.
 - ✅ `[FLY-CARD-IN-FORCE-2027-01-01]` (LOW, found by the review of the helper-built replies) **Done 2027-01-01, red then
   green; seen in the AOT build on DumperTest (3855).** A Fly or See-through that outlived the last UI, or that another
   client started, now shows its speed, keys, noclip and pierce depth; Fly says why it is unavailable (no world, no pawn, not recognized, no CharacterMovement).

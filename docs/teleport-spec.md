@@ -248,7 +248,8 @@ falls back or degrades):
      attached); a RECALL that falls back to this call takes the saved yaw only.
      A ControlRotation's pitch would tip the body over.
    - Tier 2 fallback: raw-write `RelativeLocation` (engine-width respected). Not for an attached pawn, whose
-     `RelativeLocation` is its offset from the parent: refused (-4 without a setter, -5 when none ran).
+     `RelativeLocation` is its offset from the parent: refused (-4 without a setter, -5 when none ran), and a
+     setter that timed out is dropped, not left queued.
    - Tier 0 with code 0: the calls ran and the pawn is not at the target, as the game put it back
      `[TELEPORT-NOT-THERE-2027-01-01]`.
      Return code marks the degradation (see §8 result codes / `tier` field).
@@ -497,7 +498,8 @@ can never save into it (no SAVE op for "last"); the map check is skipped (the
 pose is normally from moments ago on the current map). A pose before the jump
 that is not world coordinates — unreadable, or the parent-relative fallback —
 leaves the previous one, so the slot can be older than the most recent jump and
-never holds relative numbers `[TELEPORT-RECALL-PARENTREL]`.
+never holds relative numbers `[TELEPORT-RECALL-PARENTREL]`. A jump that failed and
+moved nothing leaves it too `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]`.
 
 **Marker RECALL / RECALL_FORCE and RELATIVE** refuse a parent-relative pose the
 same way BUGIT_GO does, with `-16` before the "last" auto-save: a marker saved

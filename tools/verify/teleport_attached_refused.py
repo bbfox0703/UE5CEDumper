@@ -1,4 +1,5 @@
-"""Live check [TELEPORT-NOT-THERE-2027-01-01]: an attached pawn that no setter can move is refused, with nothing written.
+"""Live check [TELEPORT-NOT-THERE-2027-01-01] [TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]: an attached pawn that no setter
+can move is refused, with nothing written, nothing left to happen later, and the last position as it was.
 
     uv run python tools/verify/launch_dumpertest.py shipping
     uv run python tools/verify/inject.py --pid $(cat out/host.pid)
@@ -8,7 +9,9 @@ On DumperTest, with l78_parentrel_arm.py's attachment (KeepWorld, onto a StaticM
   1. free pawn: a jump of 120 uu answers code 0, tier 1, and the pawn is there; then it is put back (the control);
   2. attached, game running: the same, since a world-space setter moves it;
   3. attached, game thread suspended: every setter times out. Code -5, tier 0, and the root's RelativeLocation keeps its
-     bytes. Writing the world position there would throw the pawn by the parent's own position.
+     bytes. Writing the world position there would throw the pawn by the parent's own position. The "last" slot keeps
+     the place an earlier jump left in it;
+  4. game thread running again: the pawn is still where it was, so the refused jump did not happen late.
 The game thread is resumed, the pawn detached and the timeout restored whatever happens.
 """
 from __future__ import annotations
@@ -17,6 +20,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -47,9 +51,13 @@ def main() -> int:
         def pose():
             return c.request("teleport_get_pose")
 
-        def jump(x, y, z):
+        def jump(x, y, z, keep_undo=True):
             # A jump's own failure answers ok:true with a code; only a malformed request is ok:false.
-            return c.request("teleport_recall_marker", x=x, y=y, z=z, keep_undo=True)
+            return c.request("teleport_recall_marker", x=x, y=y, z=z, keep_undo=keep_undo)
+
+        def last():
+            m = next(m for m in c.request("teleport_get_markers")["markers"] if m["slot"] == -1)
+            return m["valid"], m.get("x"), m.get("y"), m.get("z")
 
         def there(p, x, y):
             return abs(p["x"] - x) < 5 and abs(p["y"] - y) < 5
@@ -71,7 +79,12 @@ def main() -> int:
             if not attached:
                 return 1
             round_trip("attached, game running: moved, tier 1")
-            pawn = c.request("teleport_get_pose")
+            # A jump of the user's own, so the slot holds a place the pawn is not at now.
+            pawn = pose()
+            jump(pawn["x"] + 60, pawn["y"], pawn["z"] + 5, keep_undo=False)
+            kept = last()
+            pawn = pose()
+            check(kept[0] and abs(kept[1] - pawn["x"]) > 30, "the last position is another place", kept)
             root = None
             import json
             state = json.loads((HERE.parents[1] / "out" / "l78_state.json").read_text(encoding="utf-8"))
@@ -83,10 +96,16 @@ def main() -> int:
             before = c.request("read_mem", addr=at, size=rel["size"])["bytes"]
             degraded = arm("degrade")
             check(degraded, "game thread suspended")
-            r = jump(pawn["x"] + 120, pawn["y"], pawn["z"])
+            r = jump(pawn["x"] + 120, pawn["y"], pawn["z"], keep_undo=False)
             after = c.request("read_mem", addr=at, size=rel["size"])["bytes"]
             check((r["code"], r["tier"]) == (-5, 0), "attached, no setter ran: refused", f"code {r['code']} tier {r['tier']}")
             check(before == after, "RelativeLocation keeps its bytes", before)
+            check(last() == kept, "the last position is the one from before", last())
+            degraded = not arm("heal")
+            time.sleep(2)   # a queued call would run at the next frame
+            q = pose()
+            check(there(q, pawn["x"], pawn["y"]), "game running again: the refused jump did not happen late",
+                  f"x {pawn['x']:.1f} -> {q['x']:.1f}")
         finally:
             if degraded:
                 arm("heal")

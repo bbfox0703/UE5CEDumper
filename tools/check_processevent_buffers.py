@@ -50,7 +50,7 @@ ALLOC_CALLS = re.compile(
     r"|CoTaskMemAlloc)\s*\()"
     r"|(?:std::make_(?:unique|shared)\s*<[^;(){}]*\[\]\s*>\s*\()")
 NEW_ARRAY = re.compile(r"(?<![\w])new\s+[\w:\s]+?\[")
-PE_EX = re.compile(r"(?<![\w])UE5_CallProcessEventEx\s*\(")
+PE_EX = re.compile(r"(?<![\w])UE5_CallProcessEvent(?:Ex|OrDrop)\s*\(")
 
 
 def blank_comments_and_strings(text: str) -> str:
@@ -249,7 +249,7 @@ def check_text(raw: str, fname: str) -> list[tuple[int, str, str]]:
         inner = inner[1:-1].strip() if inner.startswith("(") and inner.endswith(")") else inner
         if re.fullmatch(r"[\w.\->\[\]]+\.size\(\)|sizeof\s*\(.*\)|0", inner):
             continue
-        out.append((line_of(text, m.start()), "UE5_CallProcessEventEx size", size))
+        out.append((line_of(text, m.start()), "UE5_CallProcessEventEx / OrDrop size", size))
     return out
 
 
@@ -285,6 +285,8 @@ SELFTEST = [
      "std::vector<uint8_t> b((std::min)(Ubel::ParamBufferSize(fi), static_cast<uint32_t>(fi.parmsSize)), 0);", 1),
     ("red: a size argument that is not the buffer's", "Edel.cpp",
      "UE5_CallProcessEventEx(i, f, reinterpret_cast<uintptr_t>(buf.data()), (uint32_t)fi.parmsSize);", 1),
+    ("red: the same through the call that drops a late request", "Wirbel.cpp",
+     "UE5_CallProcessEventOrDrop(i, f, reinterpret_cast<uintptr_t>(buf.data()), (uint32_t)fi.parmsSize);", 1),
     ("green: the helper", "Wirbel.cpp",
      "std::vector<uint8_t> buf(Ubel::ParamBufferSize(fi), 0);", 0),
     ("green: max(chain end, what the caller asked for)", "Fern.cpp",

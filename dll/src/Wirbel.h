@@ -241,8 +241,9 @@ int32_t GetMarker(int32_t slot, Marker& out);
 // Recall to the system "last" position — the pose captured automatically right
 // before a jump, so a teleport that lands the pawn somewhere bad can be undone.
 // A jump whose pose could not be read in world coordinates (unreadable, or the
-// parent-relative fallback) leaves the previous one, so it can be older than the
-// most recent jump (StoresUndoPoint). One-way restore:
+// parent-relative fallback) leaves the previous one, and so does a jump that
+// failed and moved nothing, so it can be older than the most recent jump
+// (StoresUndoPoint). One-way restore:
 // this does NOT itself update the last slot (repeated calls always return to
 // the same pre-teleport spot). System-managed — never user-saved. Map check is
 // skipped (the last pose is normally from moments ago on the current map).
