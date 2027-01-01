@@ -2891,6 +2891,19 @@ static void Instances() {
           && Get(r, "/class_histogram/0/count", 0) == 4, Body(r).dump());
     r = c.Ask("find_instances", { { "name_filter", "hero" }, { "exclude_classes", { "BP_Hero_C", 3 } } });
     check("INST.22 by name, without a class named as noise", RowOf(r["instances"], "class", "BP_Hero_C").empty() && Len(r, "instances") >= 1, Body(r).dump());
+    // [INVOKE-PICKER-DERIVED] Which objects ARE of a class: the name test above answers another question.
+    r = c.Ask("find_instances", { { "class_name", "Actor" }, { "derived", true } });
+    row = RowOf(r["instances"], "name", "Hero1");
+    check("INST.40 the live objects of a class and of what derives from it", Get(r, "/derived", false) && row.value("addr", "") == h1 && row.value("class", "") == "BP_Hero_C"
+          && row.value("class_addr", "") == cls && RowOf(r["instances"], "name", "Default__BP_Hero_C").empty() && !Get(r, "/truncated", true) && !Get(r, "/aborted", true)
+          && Get(r, "/total", 0) == static_cast<int>(Len(r, "instances")), Body(r).dump());
+    const int every = Get(r, "/total", 0);
+    r = c.Ask("find_instances", { { "class_name", "Actor" }, { "derived", true }, { "limit", every } });
+    check("INST.41 as many as asked for is not too many", Get(r, "/total", 0) == every && !Get(r, "/truncated", true), Body(r).dump());
+    r = c.Ask("find_instances", { { "class_name", "Actor" }, { "derived", true }, { "limit", 1 } });
+    check("INST.42 one of them, and there are more", Len(r, "instances") == 1 && Get(r, "/truncated", false), Body(r).dump());
+    check("INST.43 derived from no class", Err(c.Ask("find_instances", { { "name_filter", "hero" }, { "derived", true } })) == "Missing class_name");
+    check("INST.44 a name test does not say derived", !Has(c.Ask("find_instances", { { "class_name", "Actor" } }), "derived"));
     check("INST.23 neither class nor name", Err(c.Ask("find_instances")) == "Missing class_name or name_filter");
     r = c.Ask("find_live_instance", { { "class_name", "Actor" } });
     check("INST.24 a live one of a class or of what derives from it", Str(r, "/pick") == "live" && Str(r, "/addr") == h0 && Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C"
