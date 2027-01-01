@@ -444,6 +444,9 @@ int main() {
         g_responsive.store(false);
         putP(pc, 0x30, A(pawnB));
         inArray(0, nullptr);
+        // A tick picks its pawn before it asks whether the game thread answers: one that picked this pawn while it still
+        // existed has to end before the thread answers again.
+        Sleep(static_cast<DWORD>(5 * tick));
         size_t n = invokeCount();
         g_responsive.store(true);
         check("SWITCH: the new pawn is taken", waitFor([&] { return !collides(pawnB); }, 40 * tick));
