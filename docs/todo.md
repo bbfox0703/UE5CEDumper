@@ -6873,7 +6873,7 @@ docstrings no longer count. That is both the self-reference fix and a stricter q
 tag-based guard in `audit_coverage.py` stays, because a coverage report legitimately lists filenames
 in prose; the two tools need different guards for the same hazard.
 
-#### ⬜ Carried into the fix pass (NOT done here)
+#### ✅ Carried into the fix pass, and done there (11 on 2026-09-10, 12 on 2027-01-01)
 
 11. `[BADGEPRIME]` 🟠 — prime the eleven unprimed badges on connect, or make the two lists one
     structure so they cannot diverge again (B17's point, from the other side).
@@ -6952,7 +6952,11 @@ allowlist — **the exact failure mode that refuted gate #17 and re-scoped 17b**
 The right instrument for that question is not a gate but `pipe_reply_capture.py` run occasionally
 against a live game, whose output is a shortlist for a human.
 
-#### ⬜ Carried into the fix pass (NOT done here)
+#### ✅ Carried into the fix pass, and done (13 on 2027-01-01, the other two on 2026-09-10)
+
+*13 is `tools/check_pipe_request_parity.py`, per command rather than global, and it was not green: `walk_world` was sent
+an `array_limit` that command never read. Nothing was wrong on screen, as its reply has no arrays; the UI no longer
+sends it.*
 
 13. Build gate **A** (command-name parity) and **B** (request-param parity) — green today.
 14. Build gate **C** with the `[R3-SEETHRU]` fix, never before it.
@@ -7189,11 +7193,11 @@ idle mailbox at the moment of the untick makes the run decide nothing).
 ⭐ **FP3 first**, and not for severity: it is the only one whose staging needs no special game —
 a long command on this same fixture and a well-timed untick.
 
-#### ⬜ STILL OPEN from the fix list
+#### ✅ Left over from the fix list, closed 2027-01-01 (9's rows live in the register)
 
 ⚠ *(as of round 1; rows 4, 6, 7 and 8 were closed in round 2 above)* — **9** the 25
-register rows · **10** gates A + B (command-name and request-param parity, both measured
-green today) · **13** phase 2's axis B re-run for the 4 helper-delegating commands.
+register rows · ✅ **10** gates A + B (one gate, `check_pipe_request_parity`, 2027-01-01) · ✅ **13** phase 2's axis B
+re-run for the 4 helper-delegating commands (2027-01-01).
 
 ⛔ **None of the three fixes above has been re-verified on a running game.** They are held
 by unit tests, two new gates and code reading. `[B30-REOPEN]` in particular is a CE

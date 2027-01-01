@@ -87,7 +87,6 @@ Wanted, not built.
 | `two minor caveats remain` | LOW | On Titan Quest II cursor teleport cannot read the cursor, and the mesh snaps over only on the next move; both deferred. | Titan Quest II | todo |
 | `` Later, add a `code` to `MakeError` `` | INFO | Give the DLL error replies that the UI branches on a code field, so the UI no longer matches English text. | nothing | todo |
 | `re-point the corpus manifest at the D: archive` | INFO | The Palworld row of the corpus manifest still names the patched Steam copy instead of the archived binary. | nothing | todo |
-| `request-param parity` | INFO | Build the two gates: every command and every request key the UI sends is read by the DLL; the rig needs its reader pattern widened first. | nothing | todo |
 | `only 4.26` | INFO | UE 4.26 is the one version without a symbolised monolithic sample for sparse delegates; redundancy, not a gap. | no host known | todo |
 | `[PDB-ORACLE-IDEAS-2026-12-24]` | - | Use the Everspace 2 PDB to check reflection offline, native analysis and Guess? types. | nothing | todo |
 | `Snapshot capture of one chosen class's instances` | - | Let a snapshot capture only one chosen class, for games too large to capture whole, and show a clearer percent captured. | nothing | todo |

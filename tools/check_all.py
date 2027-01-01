@@ -82,6 +82,11 @@ GATES = [
      "a roadmap 'In-game verification pending' caveat is untagged or untracked in "
      "the verification register", False),
 
+    ("check_pipe_request_parity",
+     ["tools/check_pipe_request_parity.py"],
+     "the UI sends the DLL a pipe command it does not handle, or a request key that command does not read (the DLL "
+     "then takes its default and still answers ok). The output names each line", False),
+
     ("check_open_index",
      ["tools/check_open_index.py"],
      "docs/open-items.md, the one index of open work, disagrees with docs/todo.md or docs/verification-register.md: an "
