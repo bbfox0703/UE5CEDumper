@@ -186,7 +186,8 @@ grep for here.
 - ✅ `[CEXML-SCALAR-DELEGATE]`: a CE table export dropped single-cast delegate fields; only multicast ones appeared. **Done 2026-12-29, red then green:** a single-cast delegate is its bound object's weak pair (8 Bytes, hex), a sparse one its `bIsBound` byte, a `TFieldPath` the field it resolved to; in a DataTable row too.
 - `[W4-BOOKMARK-DT]` follow-up: after a restart a DataTable-row bookmark reports the table gone instead of finding it.
 - `[CLASSCACHE-FRONTED-2026-09-09]`: no way to force a class layout to be re-read (normal use unaffected).
-- CE export drilldown: CSX array-of-struct elements are not re-walked; a "UE FName to String" CE custom type (M–L).
+- CE export drilldown: ✅ a CSX struct array's elements open like a map's (2027-01-01, `[CSX-STRUCT-ARRAY-NESTED-2027-01-01]`);
+  left: a "UE FName to String" CE custom type (M–L).
 - Snapshot capture of one chosen class's instances.
 - `[I18N-READINESS-2026-11-04]`: move the UI's remaining hard-coded English into `en.axaml`, ahead of UI languages. Started 2026-11-05: P1 and P3-P5 are done; P2 (labels that are also values) comes before any option list moves (its section).
 - `[MCP-PLAYER2-2026-11-15]`: an AI driving a second pawn (player 2) through MCP -- evaluated, not started. Today: P2

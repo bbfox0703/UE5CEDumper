@@ -271,7 +271,7 @@ public static class CsxExportService
                 if (drilldownDepth > 0
                     && resolvedInstances != null)
                 {
-                    var containerFields = ConvertContainerElementsToFields(field);
+                    var containerFields = ConvertContainerElementsToFields(field, resolvedStructs);
                     if (containerFields is { Count: > 0 })
                     {
                         childStructure = BuildLiveChildStructure(
@@ -613,16 +613,18 @@ public static class CsxExportService
     /// Convert container elements (Map/Array/Set) to synthetic LiveFieldValue list
     /// for CSX child structure generation. Returns null if the field has no expandable elements.
     /// Handles all inner types: ObjectProperty (pointers), StructProperty (flattened sub-fields),
-    /// and scalar types (Int, Float, Byte, Enum, etc.).
+    /// and scalar types (Int, Float, Byte, Enum, etc.). <paramref name="resolvedStructs"/> is what the shared resolver
+    /// walked, by address: a struct array's element found there is shown whole.
     /// </summary>
-    private static List<LiveFieldValue>? ConvertContainerElementsToFields(LiveFieldValue field)
+    private static List<LiveFieldValue>? ConvertContainerElementsToFields(
+        LiveFieldValue field, Dictionary<string, List<LiveFieldValue>>? resolvedStructs = null)
     {
         return field.TypeName switch
         {
             "MapProperty" when field.MapElements is { Count: > 0 }
                 => ConvertMapElementsToFields(field),
             "ArrayProperty" when field.ArrayElements is { Count: > 0 }
-                => ConvertArrayElementsToFields(field),
+                => ConvertArrayElementsToFields(field, resolvedStructs),
             // Multicast delegate fields are exposed as implicit DelegateProperty arrays
             "MulticastInlineDelegateProperty" when field.ArrayElements is { Count: > 0 }
                 => ConvertArrayElementsToFields(field),
@@ -639,14 +641,15 @@ public static class CsxExportService
     /// <summary>
     /// Dispatch ArrayProperty element conversion based on inner type.
     /// </summary>
-    private static List<LiveFieldValue> ConvertArrayElementsToFields(LiveFieldValue arrField)
+    private static List<LiveFieldValue> ConvertArrayElementsToFields(
+        LiveFieldValue arrField, Dictionary<string, List<LiveFieldValue>>? resolvedStructs = null)
     {
         if (IsObjectPropertyType(arrField.ArrayInnerType))
             return ConvertArrayPointerElementsToFields(arrField);
 
         // Struct arrays → flatten sub-fields per element (or raw blocks if no sub-field data)
         if (arrField.ArrayInnerType == "StructProperty")
-            return ConvertArrayStructElementsToFields(arrField);
+            return ConvertArrayStructElementsToFields(arrField, resolvedStructs);
 
         // Scalar/enum/name arrays → one entry per element
         return ConvertArrayScalarElementsToFields(arrField);
@@ -830,9 +833,14 @@ public static class CsxExportService
     /// Convert ArrayProperty struct elements to flattened synthetic LiveFieldValue list.
     /// Each element's sub-fields (from StructSubFieldValue data) are inlined with
     /// "[index] / SubFieldName" naming and absolute offsets within TArray.Data.
+    /// [CSX-STRUCT-ARRAY-NESTED-2027-01-01] StructFields is one level deep: a struct in it has no members and a container
+    /// no elements. An element the resolver walked is handed on as a struct, which the emit phase flattens under the same
+    /// names.
     /// </summary>
-    private static List<LiveFieldValue> ConvertArrayStructElementsToFields(LiveFieldValue arrField)
+    private static List<LiveFieldValue> ConvertArrayStructElementsToFields(
+        LiveFieldValue arrField, Dictionary<string, List<LiveFieldValue>>? resolvedStructs = null)
     {
+        ulong dataBase = ParseHexAddr(arrField.ArrayDataAddr);
         int elemSize = arrField.ArrayElemSize > 0 ? arrField.ArrayElemSize : 1;
         var structType = !string.IsNullOrEmpty(arrField.ArrayStructType)
             ? arrField.ArrayStructType : "Struct";
@@ -840,6 +848,22 @@ public static class CsxExportService
 
         foreach (var elem in arrField.ArrayElements!)
         {
+            var elemAddr = AbsAddr(dataBase, (long)elem.Index * elemSize);
+            if (elemAddr.Length > 0 && resolvedStructs != null
+                && resolvedStructs.TryGetValue(elemAddr, out var walked) && walked.Count > 0)
+            {
+                fields.Add(new LiveFieldValue
+                {
+                    Name = $"[{elem.Index}]",
+                    TypeName = "StructProperty",
+                    Offset = elem.Index * elemSize,
+                    Size = elemSize,
+                    StructDataAddr = elemAddr,
+                    StructClassAddr = arrField.ArrayStructClassAddr,
+                });
+                continue;
+            }
+
             if (elem.StructFields is not { Count: > 0 })
             {
                 // No sub-fields available — emit entire element as raw bytes block

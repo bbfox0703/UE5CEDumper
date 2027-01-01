@@ -96,7 +96,6 @@ Wanted, not built.
 | `only 4.26` | INFO | UE 4.26 is the one version without a symbolised monolithic sample for sparse delegates; redundancy, not a gap. | no host known | todo |
 | `[PDB-ORACLE-IDEAS-2026-12-24]` | - | Use the Everspace 2 PDB to check reflection offline, native analysis and Guess? types. | nothing | todo |
 | `[W4-BOOKMARK-DT]` | - | After a game restart, a bookmark on a DataTable row says the table is gone instead of finding it again. | nothing | todo |
-| `CSX array-of-struct elements are not re-walked` | - | In a CSX export, structs and maps nested inside a struct array's elements stay shallow; CE XML already opens them. | nothing | todo |
 | `Snapshot capture of one chosen class's instances` | - | Let a snapshot capture only one chosen class, for games too large to capture whole, and show a clearer percent captured. | nothing | todo |
 | `[PIPE-CLIENT-SCRIPT-NAME]` | - | Let a pipe client send its own name, so test scripts stop all appearing as python.exe in the client list. | nothing | todo |
 | `Exports the UI makes (CE XML, CT, CSX, SDK)` | - | Let the MCP server produce the exports the UI makes (CE XML, CT, CSX, SDK). | nothing | todo |

@@ -1934,7 +1934,7 @@ public class CsxExportServiceTests
         var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", Stages(), drilldownDepth: 2, ct: TestContext.Current.CancellationToken);
 
         Assert.Contains("<Element Offset=\"0\" Vartype=\"4 Bytes\" Bytesize=\"4\" OffsetHex=\"00000000\" Description=\"[0] / Id\"", csx);
-        Assert.Contains("OffsetHex=\"0000004C\" Description=\"[1] / Spot / Y\"", csx);   // 0x40 + 8 + 4
+        Assert.Contains("OffsetHex=\"0000004C\" Description=\"[1] / Spot.Y\"", csx);   // 0x40 + 8 + 4
         Assert.Contains("Description=\"[1] / bOpen (bit 2, mask 0x04)\"", csx);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(csx, "<Structure Name=\"Scores\"").Count);
         Assert.Contains("OffsetHex=\"00000008\" Description=\"[0] Best\"", csx);
@@ -1948,7 +1948,7 @@ public class CsxExportServiceTests
     {
         var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", Stages(), drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
 
-        Assert.Contains("Description=\"[1] / Spot / X\"", csx);          // a struct costs none
+        Assert.Contains("Description=\"[1] / Spot.X\"", csx);          // a struct costs none
         Assert.Contains("Description=\"[0] / Scores\"", csx);
         Assert.DoesNotContain("<Structure Name=\"Scores\"", csx);
     }
