@@ -1017,7 +1017,7 @@ Finds objects whose class name and/or object name match a query, walking the who
 | `aborted` | bool | The walk was cancelled; the list and the counts are incomplete. |
 | `class_histogram` | array of object | Up to 40 rows `{class_name: string, count: int}`, count descending then name ascending, over every match before `exclude_classes` and independent of `limit`. |
 | `class_distinct` | int | Number of distinct matched classes (can exceed the 40 histogram rows). |
-| `derived` | bool | Only on a `derived` search, and then true. A DLL that does not know the key answers the name test and leaves this out. Such a search has an empty `class_histogram`, and `named` is the number of matches. |
+| `derived` | bool | Only on a `derived` search, and then true. A DLL that does not know the key answers the name test and leaves this out. Such a search has an empty `class_histogram`, and `named` counts the objects of the class, templates included. |
 
 **Errors and notes**
 - `"Missing class_name or name_filter"` when both are empty; `"Missing class_name"` on a `derived` search without one.
