@@ -300,8 +300,10 @@ public sealed class AobUsageService
     }
 
     /// <summary>
-    /// Delete a single game's cache entry by PE hash.
-    /// Returns true if the entry was found and removed, false otherwise.
+    /// Forget what the scans of one game found, by PE hash. What the user set for the game -- its UE version override
+    /// and its invoke timeout -- stays, in a record that holds nothing else; without either the whole entry goes.
+    /// Returns whether the game had an entry. Throws when the file could not be read or written: "no entry" would be a
+    /// wrong answer then. [AOBCACHE-CLEAR-USER-SETTINGS] [AOBCACHE-CLEAR-ERROR-AS-MISSING]
     /// </summary>
     public async Task<bool> DeleteGameAsync(string peHash)
     {
@@ -311,20 +313,28 @@ public sealed class AobUsageService
         try
         {
             var file = await LoadFileAsync();
-            if (!file.Games.Remove(peHash))
+            if (!file.Games.Remove(peHash, out var rec))
             {
                 _log.Debug(Constants.LogCatInit, $"AobUsageService: PE={peHash} not in cache — nothing to delete");
                 return false;
             }
 
+            bool kept = rec.UEVersionUserOverride != 0 || rec.InvokeTimeoutMs != 0;
+            if (kept)
+                file.Games[peHash] = new AobUsageRecord
+                {
+                    PeHash = rec.PeHash,
+                    GameName = rec.GameName,
+                    UEVersionUserOverride = rec.UEVersionUserOverride,
+                    UEVersionUserOverrideAt = rec.UEVersionUserOverrideAt,
+                    InvokeTimeoutMs = rec.InvokeTimeoutMs,
+                    InvokeTimeoutMsAt = rec.InvokeTimeoutMsAt,
+                };
+
             await SaveFileAsync(file);
-            _log.Info(Constants.LogCatInit, $"AobUsageService: Deleted cache for PE={peHash}");
+            _log.Info(Constants.LogCatInit, $"AobUsageService: Deleted cache for PE={peHash}" +
+                                            (kept ? " (version override / invoke timeout kept)" : ""));
             return true;
-        }
-        catch (Exception ex)
-        {
-            _log.Error(Constants.LogCatInit, "AobUsageService: Failed to delete game cache", ex);
-            return false;
         }
         finally
         {
