@@ -177,15 +177,18 @@ public static class CsxExportService
                 var description = $"{prefix} / {inner.Name}";
                 EmitElement(sb, absoluteOffset, description, inner, indent, resolvedStructs, resolvedInstances, drilldownDepth, format);
             }
+            // Cheat Engine sorts a structure's elements by offset when it loads the file.
+            foreach (var opaque in CeXmlExportService.OpaqueMembers(innerFields))
+                EmitElementRaw(sb, structField.Offset + opaque.Offset, $"{prefix} / {opaque.Name}", RawBytes(opaque.Size), null, indent);
         }
         else
         {
             // Unresolved struct (depth exhausted / walk failed) — emit as raw bytes block.
-            var typeInfo = new CsxTypeInfo("Array of byte",
-                structField.Size > 0 ? structField.Size : 8, "hexadecimal");
-            EmitElementRaw(sb, structField.Offset, structField.Name, typeInfo, null, indent);
+            EmitElementRaw(sb, structField.Offset, structField.Name, RawBytes(structField.Size), null, indent);
         }
     }
+
+    private static CsxTypeInfo RawBytes(int size) => new("Array of byte", size > 0 ? size : 8, "hexadecimal");
 
     /// <summary>
     /// Emit a single &lt;Element&gt; for a field.
@@ -862,17 +865,6 @@ public static class CsxExportService
                     StructDataAddr = elemAddr,
                     StructClassAddr = arrField.ArrayStructClassAddr,
                 });
-                // A member struct with nothing reflected leaves no row in the walk; its bytes stay listed.
-                foreach (var sub in elem.StructFields ?? [])
-                    if (sub.TypeName == "StructProperty" && sub.Size > 0
-                        && !walked.Any(w => w.Offset >= sub.Offset && w.Offset < sub.Offset + sub.Size))
-                        fields.Add(new LiveFieldValue
-                        {
-                            Name = $"[{elem.Index}] / {sub.Name}",
-                            TypeName = "StructProperty",
-                            Offset = elem.Index * elemSize + sub.Offset,
-                            Size = sub.Size,
-                        });
                 continue;
             }
 

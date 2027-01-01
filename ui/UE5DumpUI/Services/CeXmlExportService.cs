@@ -1049,7 +1049,16 @@ public static class CeXmlExportService
     private sealed class ResolvedStructRows(string classAddr) : List<LiveFieldValue>
     {
         public string ClassAddr { get; } = classAddr;
+
+        /// <summary>[CSX-EMPTY-STRUCT-ROW-2027-01-01] The member structs that gave no row: nothing of them is reflected (an
+        /// opaque handle), or they lie past the depth limit. Each is a StructProperty with no address, so an export can
+        /// list its bytes.</summary>
+        public List<LiveFieldValue> Opaque { get; } = new();
     }
+
+    /// <summary>The <see cref="ResolvedStructRows.Opaque"/> members of a struct's resolved rows.</summary>
+    internal static IReadOnlyList<LiveFieldValue> OpaqueMembers(List<LiveFieldValue> rows)
+        => rows is ResolvedStructRows resolved ? resolved.Opaque : [];
 
     /// <summary>[REVIEW-3853-2027-01-01] The rows of the struct of class <paramref name="classAddr"/> at
     /// <paramref name="addr"/>. A struct and its own first member struct share an address, so the second of the two to be
@@ -1250,8 +1259,12 @@ public static class CeXmlExportService
                 && f.StructDataAddr != "0x0")
             {
                 // Nested struct — recurse and flatten into the same list
+                var opaque = (output as ResolvedStructRows)?.Opaque;
+                int hadOpaque = opaque?.Count ?? 0;
                 await ResolveStructRecursiveAsync(dump, f.StructDataAddr, f.StructClassAddr,
                     displayName, absOffset, output, depth + 1, arrayLimit, lean, ct, prefetch, said);
+                if (opaque != null && output.Count == had && opaque.Count == hadOpaque)
+                    opaque.Add(new LiveFieldValue { Name = displayName, TypeName = "StructProperty", Offset = absOffset, Size = f.Size });
             }
             else if (f.IsPointerNavigation)
             {
