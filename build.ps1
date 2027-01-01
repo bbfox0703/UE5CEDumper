@@ -1439,6 +1439,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # phrase_script_test reads Blueprint bytecode written into the test (Phrase.cpp): every opcode's operands per engine
+    # version, the text, the properties a statement writes and reads, what runs after what, and where it stops.
+    if (-not (Invoke-CppSelfTest -TargetName "phrase_script_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # heiter_entry_test loads a DLL whose DllMain is Heiter.cpp's, injected and proxy flavour, and reads what it starts:
     # the poller, the auto-start and its waits, the watch on a held pipe, the refusals in Cheat Engine and in the UI.
     if (-not (Invoke-CppSelfTest -TargetName "heiter_entry_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {

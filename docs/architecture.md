@@ -17,7 +17,7 @@ UE5CEDumper/
 │
 ├── dll/                            ← C++ DLL (injected into game process)
 │   ├── CMakeLists.txt              ← DLL build config (versioning, git hash, deps)
-│   └── src/                        ← 33 .cpp + 44 .h (newest: Land, [DUMPER-SECOND-COPY-AUTOSTART]; Frieren-themed; see naming-convention.md)
+│   └── src/                        ← 34 .cpp + 47 .h (newest: Phrase, the Blueprint bytecode decoder; Frieren-themed; see naming-convention.md)
 │       ├── Heiter.cpp              ← dllmain — DLL_PROCESS_ATTACH, AutoStartThreadProc
 │       ├── Methode.cpp             ← CEPlugin — CE plugin Type 5 main menu
 │       ├── Methode.h               ← CEPlugin pure helpers (NarrowForAnsiLoad), tested by dll_helpers_test
@@ -56,6 +56,7 @@ UE5CEDumper/
 │       ├── Solide.cpp / .h         ← ForceField — hold a discovered field (bool/object-null/numeric) across all live instances of a class via a write-on-drift worker + player stealth-meter finder (build 2168)
 │       ├── Linie.cpp / .h          ← LivePEProfiler — per-UFunction fire-count recording window (build 2109)
 │       ├── Denken.cpp / .h         ← NativeDisasm — Zydis x64 decoder, native UFunction → property xref (build 862)
+│       ├── Phrase.cpp / .h         ← ScriptDecoder — Blueprint bytecode → statements, property reads/writes, control flow
 │       ├── Radar.cpp / .h          ← ValueScan — Value Search session manager + DataType / ScanType /
 │       │                              Compare predicates (738/757); lean Candidate pools (V3-A 926);
 │       │                              TSet/TMap scan (V1a 927); GroupSessionManager (1276)
@@ -261,6 +262,7 @@ Game Process
         ├── Wirbel / Solitar / Laufen / Dunste — teleport · god-mode · movement-tuning · fly workers (Mimic mailbox for CE)
         ├── Grausam / Schlacht      — keep-foreground lock · see-through occluders (experimental)
         ├── Denken (NativeDisasm)   — Zydis x64 native-UFunction → property xref
+        ├── Phrase (ScriptDecoder)  — Blueprint bytecode → statements
         ├── Flamme (HintCache)      — scan hint caching for repeat scans
         └── Fern (PipeServer)       — ~87 JSON commands on \\.\pipe\UE5DumpBfx_<pid> (one pipe per game process)
                                         ↕ Named pipe (JSON newline-delimited)

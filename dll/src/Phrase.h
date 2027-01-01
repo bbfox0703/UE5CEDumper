@@ -1,0 +1,161 @@
+#pragma once
+
+// ============================================================
+// Phrase — フラーゼ, captain of the Magic Special Forces (Frieren roster, "phrase / expression")
+// ScriptDecoder: reads a Blueprint function's bytecode (UStruct::Script) into a tree of expressions, writes each
+// statement as one line of text, and answers what runs after what.
+//
+// Pure: it is given the bytes, and the names of what they point at come through a caller's Names. No game memory,
+// no Win32. Aura reads the script and supplies the names.
+//
+// It never guesses. A byte that is no known opcode, or an operand that runs past the end, stops it there, and Script
+// says where and why: after one wrong length everything that follows is misread.
+// ============================================================
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace Phrase {
+
+// The opcodes, as EExprToken names them. Their values did not move from UE 4.11 to 5.9: a later engine adds some.
+enum Op : uint8_t {
+    OpLocalVariable = 0x00, OpInstanceVariable = 0x01, OpDefaultVariable = 0x02, OpReturn = 0x04,
+    OpJump = 0x06, OpJumpIfNot = 0x07, OpAssert = 0x09, OpNothing = 0x0B, OpNothingInt32 = 0x0C,
+    OpLet = 0x0F, OpBitFieldConst = 0x11, OpClassContext = 0x12, OpMetaCast = 0x13, OpLetBool = 0x14,
+    OpEndParmValue = 0x15, OpEndFunctionParms = 0x16, OpSelf = 0x17, OpSkip = 0x18, OpContext = 0x19,
+    OpContextFailSilent = 0x1A, OpVirtualFunction = 0x1B, OpFinalFunction = 0x1C, OpIntConst = 0x1D,
+    OpFloatConst = 0x1E, OpStringConst = 0x1F, OpObjectConst = 0x20, OpNameConst = 0x21, OpRotationConst = 0x22,
+    OpVectorConst = 0x23, OpByteConst = 0x24, OpIntZero = 0x25, OpIntOne = 0x26, OpTrue = 0x27, OpFalse = 0x28,
+    OpTextConst = 0x29, OpNoObject = 0x2A, OpTransformConst = 0x2B, OpIntConstByte = 0x2C, OpNoInterface = 0x2D,
+    OpDynamicCast = 0x2E, OpStructConst = 0x2F, OpEndStructConst = 0x30, OpSetArray = 0x31, OpEndArray = 0x32,
+    OpPropertyConst = 0x33, OpUnicodeStringConst = 0x34, OpInt64Const = 0x35, OpUInt64Const = 0x36,
+    OpDoubleConst = 0x37, OpCast = 0x38, OpSetSet = 0x39, OpEndSet = 0x3A, OpSetMap = 0x3B, OpEndMap = 0x3C,
+    OpSetConst = 0x3D, OpEndSetConst = 0x3E, OpMapConst = 0x3F, OpEndMapConst = 0x40, OpVector3fConst = 0x41,
+    OpStructMemberContext = 0x42, OpLetMulticastDelegate = 0x43, OpLetDelegate = 0x44,
+    OpLocalVirtualFunction = 0x45, OpLocalFinalFunction = 0x46, OpLocalOutVariable = 0x48, OpDeprecated4A = 0x4A,
+    OpInstanceDelegate = 0x4B, OpPushExecutionFlow = 0x4C, OpPopExecutionFlow = 0x4D, OpComputedJump = 0x4E,
+    OpPopExecutionFlowIfNot = 0x4F, OpBreakpoint = 0x50, OpInterfaceContext = 0x51, OpObjToInterfaceCast = 0x52,
+    OpEndOfScript = 0x53, OpCrossInterfaceCast = 0x54, OpInterfaceToObjCast = 0x55, OpWireTracepoint = 0x5A,
+    OpSkipOffsetConst = 0x5B, OpAddMulticastDelegate = 0x5C, OpClearMulticastDelegate = 0x5D, OpTracepoint = 0x5E,
+    OpLetObj = 0x5F, OpLetWeakObjPtr = 0x60, OpBindDelegate = 0x61, OpRemoveMulticastDelegate = 0x62,
+    OpCallMulticastDelegate = 0x63, OpLetValueOnPersistentFrame = 0x64, OpArrayConst = 0x65,
+    OpEndArrayConst = 0x66, OpSoftObjectConst = 0x67, OpCallMath = 0x68, OpSwitchValue = 0x69,
+    OpInstrumentationEvent = 0x6A, OpArrayGetByRef = 0x6B, OpClassSparseDataVariable = 0x6C,
+    OpFieldPathConst = 0x6D, OpRtfmTransact = 0x70, OpRtfmStopTransact = 0x71, OpRtfmAbortIfNot = 0x72,
+    OpRtfmAbort = 0x73,
+};
+
+// The engine's own name of an opcode without its EX_ ("InstanceVariable"); nullptr for a byte that is none.
+const char* OpName(uint8_t op);
+
+// What differs between engine versions. ueVersion is the DLL's 411..509 number.
+struct Format {
+    unsigned ueVersion      = 0;
+    bool     wideVectors    = false;   // FVector and its kin hold doubles (UE 5.0)
+    bool     plainText      = false;   // an FText constant is three strings and no kind byte (UE 4.11)
+    bool     textNotes      = false;   // a second localized kind, with the notes, sits before the others (UE 5.8)
+    int      eventBytes     = 1;       // after an instrumentation event's opcode: 4 up to UE 4.12, then a kind byte
+    bool     eventNames     = false;   // ...that an inline event follows with its name (UE 4.14)
+    static Format For(unsigned ueVersion);
+};
+
+// FScriptName in the bytecode: two name indices and a number, 12 bytes on every version.
+constexpr int kScriptNameBytes = 12;
+
+struct Node {
+    int32_t  at    = 0;       // the opcode's offset in the script
+    int32_t  end   = 0;       // one past the expression's last byte
+    int32_t  first = -1;      // its first child in Script::nodes, and the sibling after it
+    int32_t  next  = -1;
+    uint64_t ptr   = 0;       // the property, function, class, struct or object the opcode names
+    int64_t  num   = 0;       // an integer constant's value, a jump's target, an element count, a kind byte
+    int32_t  data  = 0;       // where a string, a name or a float constant starts in the script
+    uint8_t  op    = 0;
+};
+
+enum class Stop : uint8_t {
+    None,             // decoded to EX_EndOfScript
+    UnknownOpcode,
+    PastEnd,          // an operand, a string or a list runs past the last byte
+    TooDeep,          // expressions nested deeper than any compiler writes
+    NoEndOfScript,    // the bytes ran out where a statement would start
+};
+
+struct Script {
+    std::vector<uint8_t> bytes;
+    Format               format;
+    std::vector<Node>    nodes;
+    std::vector<int32_t> statements;        // indices into nodes, in script order; EX_EndOfScript is the last
+    Stop                 stop    = Stop::None;
+    int32_t              stopAt  = 0;       // the offset it stopped at
+    uint8_t              stopOp  = 0;       // the byte there (UnknownOpcode)
+    int32_t              oddJumps = 0;      // jumps whose target is no statement's start: a sign of a misread script
+
+    bool Complete() const { return stop == Stop::None; }
+    // The statement that starts at this offset: an index into `statements`, -1 for none.
+    int32_t StatementAt(int32_t offset) const;
+};
+
+Script Decode(std::vector<uint8_t> bytes, const Format& format);
+
+// What a decoder's stop means, as a clause with the offset in it ("" when it did not stop).
+std::string StopText(const Script& s);
+
+// ── who uses which property ──────────────────────────────────────────────────
+
+struct PropertyUse {
+    uint64_t prop      = 0;
+    int32_t  at        = 0;       // the offset of the opcode that accesses it
+    uint8_t  op        = 0;       // that opcode: which kind of variable it is
+    bool     write     = false;   // the statement assigns it, or a part of it
+};
+// Every access, in script order. Assigning Other.Field writes Field and reads Other; assigning Struct.Member writes
+// both; assigning Array[i] writes Array and reads i. A property that is passed to a function by reference reads.
+std::vector<PropertyUse> PropertyUses(const Script& s);
+
+// ── what runs after what ─────────────────────────────────────────────────────
+
+// For each statement, whether it can run once the script is entered at `entry`: jumps, the flow stack, and the points a
+// latent call names to go on from. Empty when the script was not decoded to its end or no statement starts there.
+std::vector<bool> Reached(const Script& s, int32_t entry);
+
+// The entry offset the first call of `func` is given as a constant; -1 for none. An event's own function runs its part
+// of the event graph by calling the graph's function this way.
+int32_t EntryPassedTo(const Script& s, uint64_t func);
+
+// ── text ─────────────────────────────────────────────────────────────────────
+
+// The names of what the bytecode points at. A name that cannot be read is "" and prints as the address.
+struct Names {
+    virtual ~Names() = default;
+    virtual std::string Property(uint64_t addr) = 0;
+    virtual std::string Function(uint64_t addr) = 0;       // "ApplyDamage"
+    virtual std::string FunctionClass(uint64_t addr) = 0;  // the class it is declared in
+    virtual std::string Object(uint64_t addr) = 0;         // a constant: "Texture2D'/Game/UI/Icon.Icon'"
+    virtual std::string Type(uint64_t addr) = 0;           // a class or a struct: "BP_Hero_C"
+    virtual std::string Name(const uint8_t* scriptName) = 0;   // kScriptNameBytes bytes
+};
+
+struct Call {
+    uint64_t    func  = 0;        // 0: called by name (a virtual call), so which function runs depends on the object
+    std::string name;
+    int32_t     entry = -1;       // the first argument, when it is an integer constant
+};
+
+struct Line {
+    int32_t           at = 0;
+    uint8_t           op = 0;
+    std::string       text;
+    int32_t           target = -1;   // where it jumps to, or what it pushes
+    std::vector<Call> calls;         // in the order the text names them
+};
+
+// The longest string constant, and the longest line, that is written in full; a longer one ends in "…".
+constexpr size_t kMaxStringChars = 400;
+constexpr size_t kMaxLineChars   = 8000;
+
+// One statement as text, e.g. `self.Health = KismetMathLibrary.Subtract_DoubleDouble(self.Health, Damage)`.
+Line Write(const Script& s, int32_t statement, Names& names);
+
+} // namespace Phrase
