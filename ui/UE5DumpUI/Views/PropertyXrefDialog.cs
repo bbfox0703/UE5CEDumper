@@ -58,6 +58,7 @@ public sealed class PropertyXrefDialog : ManagedDialogWindow
     private Button _btnRefresh = null!;
     private Button _btnCopy = null!;
     private Button _btnDisasm = null!;
+    private Button _btnScript = null!;
     private Button _btnLocate = null!;
     private Button _btnClose = null!;
     // Set while the Disassemble button's own push runs. SyncDisasmButton can run during that push, and it keeps
@@ -245,6 +246,23 @@ public sealed class PropertyXrefDialog : ManagedDialogWindow
         ToolTip.SetShowOnDisabled(_btnDisasm, true);
         btnRow.Children.Add(_btnDisasm);
 
+        _btnScript = new Button
+        {
+            Content = Res.Get("str.Script.Open"),
+            Padding = new Thickness(10, 6),
+            Margin = new Thickness(0, 0, 8, 0),
+            IsEnabled = false,
+        };
+        _btnScript.Click += async (_, _) =>
+        {
+            // Filtered by the field, so that the listing opens on the statements this row counts.
+            if (_grid.SelectedItem is PropertyXrefMatch x)
+                await FunctionScriptDialog.ShowForFunctionAsync(
+                    x.FunctionName, x.FunctionAddress, _dump, _platform, _classMode ? "" : _fieldName, this);
+        };
+        btnRow.Children.Add(_btnScript);
+        ToolTip.SetTip(_btnScript, Res.Get("str.Tip.Script.Open"));
+
         // Locate the selected row's owning class in GWorld (resolve a live
         // instance + switch to Live Walker). Modal: close before navigating.
         _btnLocate = new Button
@@ -384,6 +402,7 @@ public sealed class PropertyXrefDialog : ManagedDialogWindow
             bool has = _grid.SelectedItem is PropertyXrefMatch;
             _btnCopy.IsEnabled = has;
             SyncDisasmButton();
+            _btnScript.IsEnabled = has;
             _btnLocate.IsEnabled = has;
         };
         SyncDisasmButton();
@@ -450,6 +469,7 @@ public sealed class PropertyXrefDialog : ManagedDialogWindow
             bool has = _grid.SelectedItem is PropertyXrefMatch;
             _btnCopy.IsEnabled = has;
             SyncDisasmButton();
+            _btnScript.IsEnabled = has;
             _btnLocate.IsEnabled = has;
         }
     }

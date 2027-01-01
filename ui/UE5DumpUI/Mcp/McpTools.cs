@@ -299,6 +299,22 @@ internal static class McpTools
                 [("func_addr", McpSchema.Addr("The UFunction's address (addr in read_functions)."), true)],
                 "walk_function_props", (a, r) => r["func_addr"] = a.Addr("func_addr"), HeavySeconds),
 
+            Pipe(game, "read_function_script", "A Blueprint function's script",
+                "A Blueprint function's bytecode as text, one statement a line: what it reads, writes, calls and "
+                + "compares with. method says why there is none (native: machine code; blueprint_no_script: no body). "
+                + "complete=false: stop says where the decoder gave up, and the lines before it are still right. "
+                + "odd_jumps above 0: misread, do not rely on it. An event graph (ExecuteUbergraph_*) lists its events "
+                + "in entries, and each line's events are indices into it. calls[].func_addr opens the called function.",
+                [("func_addr", McpSchema.Addr("The UFunction's address (addr in read_functions)."), true),
+                 ("first", McpSchema.Int("Index of the first statement returned.", 0, 10_000_000, 0), false),
+                 ("limit", McpSchema.Int("Most statements returned.", 1, 5000, 400), false)],
+                "walk_function_script", (a, r) =>
+                {
+                    r["func_addr"] = a.Addr("func_addr");
+                    r["first"] = a.Int("first", 0, 0, 10_000_000);
+                    r["limit"] = a.Int("limit", 400, 1, 5000);
+                }, HeavySeconds),
+
             Pipe(game, "read_function_code", "Native code address",
                 "The machine-code entry of a native UFunction (\"\" for a Blueprint function).",
                 [("func_addr", McpSchema.Addr("The UFunction's address."), true)],

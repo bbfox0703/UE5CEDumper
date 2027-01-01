@@ -1580,7 +1580,59 @@ public sealed class DumpService : IDumpService
             Unmapped     = res["unmapped"]?.GetValue<int>() ?? 0,
             // Absent on an older DLL ⇒ false, i.e. "no truncation reported".
             BudgetHit    = res["budget_hit"]?.GetValue<bool>() ?? false,
+            Decoded      = res["decoded"]?.GetValue<bool>() ?? false,
             Props        = props,
+        };
+    }
+
+    public async Task<FunctionScriptResult> WalkFunctionScriptAsync(
+        string funcAddr, int first, int limit, CancellationToken ct = default)
+    {
+        var req = new JsonObject
+        {
+            ["cmd"] = "walk_function_script",
+            ["func_addr"] = funcAddr,
+            ["first"] = first,
+            ["limit"] = limit,
+        };
+        var res = await _pipe.SendAsync(req, ct);
+        CheckResponse(res);
+
+        static IEnumerable<JsonObject> Objects(JsonNode? list)
+            => (list as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>();
+
+        return new FunctionScriptResult
+        {
+            FuncName    = res["func_name"]?.GetValue<string>() ?? "",
+            OwnerClass  = res["owner_class"]?.GetValue<string>() ?? "",
+            Method      = res["method"]?.GetValue<string>() ?? "",
+            ScriptBytes = res["script_bytes"]?.GetValue<int>() ?? 0,
+            Complete    = res["complete"]?.GetValue<bool>() ?? false,
+            Stop        = res["stop"]?.GetValue<string>() ?? "",
+            OddJumps    = res["odd_jumps"]?.GetValue<int>() ?? 0,
+            Total       = res["total"]?.GetValue<int>() ?? 0,
+            First       = res["first"]?.GetValue<int>() ?? 0,
+            Truncated   = res["truncated"]?.GetValue<bool>() ?? false,
+            Entries     = Objects(res["entries"]).Select(e => new FunctionScriptEntry
+            {
+                At   = e["at"]?.GetValue<int>() ?? 0,
+                Name = e["name"]?.GetValue<string>() ?? "",
+            }).ToList(),
+            Lines       = Objects(res["lines"]).Select(l => new FunctionScriptLine
+            {
+                At     = l["at"]?.GetValue<int>() ?? 0,
+                Op     = l["op"]?.GetValue<string>() ?? "",
+                Text   = l["text"]?.GetValue<string>() ?? "",
+                Target = l["target"]?.GetValue<int>(),
+                Calls  = Objects(l["calls"]).Select(c => new FunctionScriptCall
+                {
+                    Name        = c["name"]?.GetValue<string>() ?? "",
+                    FuncAddress = c["func_addr"]?.GetValue<string>() ?? "",
+                    Entry       = c["entry"]?.GetValue<int>(),
+                }).ToList(),
+                Events = (l["events"] as JsonArray)?.Select(n => n?.GetValue<int>() ?? -1).ToList()
+                         ?? (IReadOnlyList<int>)Array.Empty<int>(),
+            }).ToList(),
         };
     }
 

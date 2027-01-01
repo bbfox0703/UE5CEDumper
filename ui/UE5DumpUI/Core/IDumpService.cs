@@ -233,6 +233,11 @@ public interface IDumpService
     Task<FunctionPropRefsResult> WalkFunctionPropsAsync(
         string funcAddr, CancellationToken ct = default);
 
+    /// <summary>A Blueprint function's bytecode as text, one statement a line: <paramref name="limit"/> statements from
+    /// index <paramref name="first"/>.</summary>
+    Task<FunctionScriptResult> WalkFunctionScriptAsync(
+        string funcAddr, int first, int limit, CancellationToken ct = default);
+
     // --- Enum Enumeration ---
     Task<List<EnumDefinition>> ListEnumsAsync(CancellationToken ct = default);
 

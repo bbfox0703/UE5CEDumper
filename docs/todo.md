@@ -8366,14 +8366,15 @@ Windows-only AOT backend all shipped (dev-log builds 805–923).
 Path 1 (BP Kismet bytecode) core + v2a, and Path 2 (native via Zydis/Denken) forward
 direction, both shipped (dev-log builds 838-872).
 
-- **Path 1 v2b — CFG-precise attribution** — Effort: **L** · Risk: **med-high**. v2a's
-  "nearest entry offset" mis-attributes a sub-graph reached from multiple events via
-  jumps; the `EX_Let*` write detector misses wrapped LHS (`Other.Field` / `Struct.Member`
-  / `Arr[i] = x`). A real variable-length decoder (follow `EX_Jump` / `EX_JumpIfNot` /
-  `EX_ComputedJump`, parse the LHS expression tree) fixes both. Reference:
-  `vendor/RE-UE4SS/.../KismetDebugger.cpp` (`render_expr`) + `EExprToken`. **Only when a
-  real mis-attribution motivates the cost.**
-  *Parent: Path 1 + v2a shipped builds 838-861.*
+- ✅ **Path 1 v2b, the precise attribution** — done, build 3859 `[BP-SCRIPT-DECODER-2027-01-01]`: Phrase decodes the bytecode, so
+  a write through another object, a struct or an array counts as a write, and an event is credited with what it can reach.
+  The same decoder lists a function's statements (`walk_function_script`, the UI's Script view, MCP `read_function_script`).
+  A script that stops early falls back to the earlier scan, and the reply says so (`decoded`).
+
+- **Blueprint pseudo-code** `[BP-PSEUDOCODE-2027-01-01]` — Effort: **L** · Risk: **med**. The Script view shows a branch as
+  `if not (...) goto 0123` and a loop as a jump back. Rebuilding `if` / `else`, `while` and the macro loops means a control
+  flow graph over Phrase's statements, with the flow stack (`push` / `pop`) followed, and a fallback to `goto` for what does
+  not fit. Not decided: the maintainer asked for the listing first.
 
 - **Path 2 follow-ups** — (a) **reverse direction** (property → native funcs; needs
   disassembling every native function per query — expensive); (b) **SIB-indexed**

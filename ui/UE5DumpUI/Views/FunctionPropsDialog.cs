@@ -21,7 +21,7 @@ namespace UE5DumpUI.Views;
 /// functions use an exact Kismet-bytecode scan (Path 1); native (C++) functions
 /// — which have no bytecode — are disassembled (Path 2, Zydis) and their
 /// [this+off] field accesses mapped back to class properties (heuristic, shown
-/// with a Confidence column). Writes are best-effort; see the footer caveat.
+/// with a Confidence column).
 ///
 /// Code-behind only (no XAML / CompiledBinding) to stay AOT-safe; columns use
 /// FuncDataTemplate&lt;T&gt; typed lambdas, not the reflection Binding ctor.
@@ -69,6 +69,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
     private string _lastMethod = "bytecode";
     private int _lastUnmapped;
     private bool _lastBudgetHit;
+    private bool _lastDecoded;
 
     /// <summary>[AOBM-FUNC-DISASM] App-global AOBMaker bridge for the "Disassemble in CE" button, set by the main window
     /// the same way as <see cref="PropertyXrefDialog.SharedAobMaker"/>. Null hides nothing: the button just stays off.</summary>
@@ -183,11 +184,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
 
         var caveat = new TextBlock
         {
-            Text = "Bytecode (Blueprint/script): exact — writes best-effort, wrapped LHS "
-                 + "(Other.Field / Struct.Member / Arr[i]) may read as a read. "
-                 + "Native disasm (C++): heuristic — recovered from x64 machine code; "
-                 + "low-confidence rows are [reg+off] matches whose base isn't provably "
-                 + "'this'. Verify in CE before relying on a hit.",
+            Text = Res.Get("str.FunctionProps.Caveat"),
             Foreground = new SolidColorBrush(Color.Parse("#7A7A7A")),
             FontSize = 10,
             TextWrapping = TextWrapping.Wrap,
@@ -216,6 +213,16 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
         };
         _btnAsm.Click += OnAsmClicked;
         btnRow.Children.Add(_btnAsm);
+        var btnScript = new Button
+        {
+            Content = Res.Get("str.Script.Open"),
+            Padding = new Thickness(12, 6),
+            Margin = new Thickness(0, 0, 8, 0),
+        };
+        btnScript.Click += async (_, _) =>
+            await FunctionScriptDialog.ShowForFunctionAsync(_funcName, _funcAddr, _dump, _platform, owner: this);
+        btnRow.Children.Add(btnScript);
+        ToolTip.SetTip(btnScript, Res.Get("str.Tip.Script.Open"));
         ToolTip.SetShowOnDisabled(_btnAsm, true);
         _btnCopy = new Button
         {
@@ -425,6 +432,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
             _lastMethod = res.Method;
             _lastUnmapped = res.Unmapped;
             _lastBudgetHit = res.BudgetHit;
+            _lastDecoded = res.Decoded;
 
             // Confidence column is only meaningful for the native disasm path.
             _confCol.IsVisible = res.Method == "disasm";
@@ -484,6 +492,8 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
             : _lastMethod == "bytecode_unreadable"
             ? "  [its bytecode buffer could not be read — NOTHING was analysed, "
               + "so this is not \"no properties\"]"
+            : _lastMethod == "bytecode" && !_lastDecoded
+            ? "  " + Res.Get("str.FunctionProps.NotDecoded")
             : "";
         // And say so when the decoder stopped early, because "no writer found"
         // is what this dialog is read for. Amber, not green — a truncated list must
@@ -492,7 +502,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
         _statusLabel.Text = $"{shown.Count} propert{(shown.Count == 1 ? "y" : "ies")} "
                           + $"({writers} written){hiddenNote}{methodNote}{budgetNote}";
         _statusLabel.Foreground = new SolidColorBrush(Color.Parse(
-            _lastBudgetHit ? "#E0A050" : shown.Count > 0 ? "#4EC9B0" : "#D4D4D4"));
+            _lastBudgetHit || (_lastMethod == "bytecode" && !_lastDecoded) ? "#E0A050" : shown.Count > 0 ? "#4EC9B0" : "#D4D4D4"));
     }
 
     // The buttons that follow the selection, and the Cheat Engine buttons, which push through the AOBMaker plugin and

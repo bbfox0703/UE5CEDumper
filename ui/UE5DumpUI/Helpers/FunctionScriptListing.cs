@@ -1,0 +1,102 @@
+using System.Globalization;
+using System.Text;
+using UE5DumpUI.Core;
+using UE5DumpUI.Models;
+
+namespace UE5DumpUI.Helpers;
+
+/// <summary>One row of the Script dialog: a statement, or the label that marks where an event starts.</summary>
+public sealed class FunctionScriptRow
+{
+    public required int At { get; init; }
+    public required string Text { get; init; }
+
+    /// <summary>The names of the events that reach this statement.</summary>
+    public string Events { get; init; } = "";
+
+    public bool IsLabel { get; init; }
+    public int? Target { get; init; }
+    public IReadOnlyList<FunctionScriptCall> Calls { get; init; } = Array.Empty<FunctionScriptCall>();
+
+    public string AtText => FunctionScriptListing.Offset(At);
+
+    /// <summary>The calls that name one function, which the dialog can open.</summary>
+    public IEnumerable<FunctionScriptCall> OpenableCalls => Calls.Where(c => c.FuncAddress.Length > 0);
+}
+
+/// <summary>The Script dialog's content, without the dialog: the rows, the filter, the status line and the copied
+/// text.</summary>
+public static class FunctionScriptListing
+{
+    public static string Offset(int at) => at.ToString("X4", CultureInfo.InvariantCulture);
+
+    /// <summary>The statements in their own order, with a label row in front of each event's first statement.</summary>
+    public static List<FunctionScriptRow> Rows(FunctionScriptResult script)
+    {
+        var starts = new Queue<FunctionScriptEntry>(script.Entries.OrderBy(e => e.At));
+        var rows = new List<FunctionScriptRow>(script.Lines.Count + starts.Count);
+        foreach (var line in script.Lines)
+        {
+            while (starts.TryPeek(out var start) && start.At <= line.At) rows.Add(Label(starts.Dequeue()));
+            rows.Add(new FunctionScriptRow
+            {
+                At = line.At,
+                Text = line.Text,
+                Target = line.Target,
+                Calls = line.Calls,
+                Events = string.Join(", ", line.Events
+                    .Where(i => i >= 0 && i < script.Entries.Count).Select(i => script.Entries[i].Name)),
+            });
+        }
+        // An event that starts past the last statement shown: the decoder stopped before it.
+        while (starts.TryDequeue(out var late)) rows.Add(Label(late));
+        return rows;
+    }
+
+    private static FunctionScriptRow Label(FunctionScriptEntry e) => new()
+    {
+        At = e.At, Text = Res.Format("str.Script.EventLabel", e.Name), Events = e.Name, IsLabel = true,
+    };
+
+    /// <summary>The rows that hold every keyword in their offset, statement or events: an event's name lists what that
+    /// event runs.</summary>
+    public static List<FunctionScriptRow> Filter(IReadOnlyList<FunctionScriptRow> rows, string? text)
+    {
+        var terms = ObjectTreeFilter.SplitTerms(text);
+        return terms.Length == 0
+            ? rows.ToList()
+            : rows.Where(r => ObjectTreeFilter.MatchesAllTerms(terms, r.AtText, r.Text, r.Events)).ToList();
+    }
+
+    /// <summary>The statement at an offset; for an offset inside a statement, that statement.</summary>
+    public static FunctionScriptRow? RowAt(IReadOnlyList<FunctionScriptRow> rows, int at)
+        => rows.LastOrDefault(r => !r.IsLabel && r.At <= at);
+
+    /// <summary>What the status line says, and whether it is a warning: the listing is then not the whole function, or
+    /// not to be relied on.</summary>
+    public static (string Text, bool Warning) Status(FunctionScriptResult script)
+    {
+        switch (script.Method)
+        {
+            case "bytecode": break;
+            case "native": return (Res.Get("str.Script.Native"), false);
+            case "blueprint_no_script": return (Res.Get("str.Script.NoBody"), false);
+            case "bytecode_unreadable": return (Res.Get("str.Script.Unreadable"), true);
+            default: return (Res.Get("str.Script.Unknown"), true);
+        }
+        string text = script.Entries.Count > 0
+            ? Res.Format("str.Script.CountEvents", script.Total, script.ScriptBytes, script.Entries.Count)
+            : Res.Format("str.Script.Count", script.Total, script.ScriptBytes);
+        if (script.OddJumps > 0) return (text + " " + Res.Format("str.Script.OddJumps", script.OddJumps), true);
+        return script.Complete ? (text, false) : (text + " " + Res.Format("str.Script.Stopped", script.Stop), true);
+    }
+
+    /// <summary>The rows as text, under the function's name and the status line, so that a listing that stopped says so
+    /// wherever it is pasted.</summary>
+    public static string ToText(string title, string status, IReadOnlyList<FunctionScriptRow> rows)
+    {
+        var sb = new StringBuilder().Append("// ").Append(title).Append('\n').Append("// ").Append(status).Append('\n');
+        foreach (var r in rows) sb.Append(r.AtText).Append("  ").Append(r.Text).Append('\n');
+        return sb.ToString();
+    }
+}

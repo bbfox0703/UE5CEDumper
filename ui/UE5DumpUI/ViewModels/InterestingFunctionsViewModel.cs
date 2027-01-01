@@ -277,6 +277,15 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
         }
     }
 
+    /// <summary>"Script" row action: the function's Blueprint bytecode as text.</summary>
+    [RelayCommand]
+    private async Task ShowFuncScriptAsync(ScoredFunctionRow? row)
+    {
+        row ??= SelectedResult;
+        if (row == null) return;
+        await Views.FunctionScriptDialog.ShowForFunctionAsync(row.FuncName, row.FuncAddr, _dump, _platform);
+    }
+
     // Props direction is cheap (one function's own bytecode per call), so warn
     // only past a high row count.
     private CancellationTokenSource? _xrefBatchCts;

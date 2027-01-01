@@ -12,7 +12,7 @@
   "ui/UE5DumpUI/Views/ColorPickerDialog.cs": 4,
   "ui/UE5DumpUI/Views/FlattenColorDialog.cs": 14,
   "ui/UE5DumpUI/Views/FreezeValueDialog.cs": 2,
-  "ui/UE5DumpUI/Views/FunctionPropsDialog.cs": 24,
+  "ui/UE5DumpUI/Views/FunctionPropsDialog.cs": 23,
   "ui/UE5DumpUI/Views/InvokeParamDialog.cs": 29,
   "ui/UE5DumpUI/Views/ObjectInstancePickerDialog.cs": 15,
   "ui/UE5DumpUI/Views/ProcessPickerWindow.cs": 10,

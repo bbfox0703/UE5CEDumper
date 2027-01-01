@@ -113,6 +113,7 @@ public class StubDumpService : IDumpService
     public virtual Task<FindPropertyXrefsResult> FindFunctionsByClassAsync(string classAddr, bool gameOnly = true, int maxResults = 200, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<string> GetFunctionCodeAddrAsync(string funcAddr, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<FunctionPropRefsResult> WalkFunctionPropsAsync(string funcAddr, CancellationToken ct = default) => throw new NotImplementedException();
+    public virtual Task<FunctionScriptResult> WalkFunctionScriptAsync(string funcAddr, int first, int limit, CancellationToken ct = default) => throw new NotImplementedException();
     // virtual: the USMAP exporter collects enums before it collects classes, so a test of
     // the CLASS collector has to be able to answer this without throwing.
     public virtual Task<List<EnumDefinition>> ListEnumsAsync(CancellationToken ct = default) => throw new NotImplementedException();

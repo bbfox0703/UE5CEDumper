@@ -639,6 +639,41 @@
     <sys:String x:Key="str.FunctionProps.AsmInCe">&#x2699; Disassemble in CE</sys:String>
     <!-- {0} = why the plugin is unreachable (str.AobMaker.Unavailable.*) -->
     <sys:String x:Key="str.Tip.FunctionProps.AsmOff">{0} — Disassemble in CE pushes the function's code address to CE's disassembler through the plugin. This dialog checks for the plugin when it opens: reopen the dialog once the plugin is reachable.</sys:String>
+    <sys:String x:Key="str.FunctionProps.Caveat">Bytecode (Blueprint/script): exact, unless the line above says that it was not decoded to its end. Native disasm (C++): heuristic — recovered from x64 machine code; low-confidence rows are [reg+off] matches whose base isn't provably 'this'. Verify in CE before relying on a hit.</sys:String>
+    <sys:String x:Key="str.FunctionProps.NotDecoded">[the bytecode was searched, not decoded to its end: a write through another object, a struct or an array may show as a read]</sys:String>
+    <!-- The Script dialog: a Blueprint function's bytecode as text -->
+    <sys:String x:Key="str.Script.Open">Script</sys:String>
+    <sys:String x:Key="str.Tip.Script.Open">Read this Blueprint function: its statements as text, with the functions it calls, the properties it reads and writes, and its constants. A native (C++) function has none.</sys:String>
+    <sys:String x:Key="str.Script.Title">Script of {0}</sys:String>
+    <sys:String x:Key="str.Script.Loading">Reading the bytecode…</sys:String>
+    <sys:String x:Key="str.Script.Failed">Could not read the script: {0}</sys:String>
+    <sys:String x:Key="str.Script.FilterHint">Filter (space = AND)</sys:String>
+    <sys:String x:Key="str.Tip.Script.Filter">Show only the statements that hold every keyword. In an event graph, an event's name shows the statements that event can reach.</sys:String>
+    <sys:String x:Key="str.Script.ColAt">Offset</sys:String>
+    <sys:String x:Key="str.Script.ColText">Statement</sys:String>
+    <sys:String x:Key="str.Script.ColEvents">Reached from</sys:String>
+    <!-- {0} = the event's name; the row that marks where it starts -->
+    <sys:String x:Key="str.Script.EventLabel">▶ {0}</sys:String>
+    <!-- {0} = statements, {1} = bytes, {2} = events -->
+    <sys:String x:Key="str.Script.Count">{0:N0} statement(s), {1:N0} bytes of bytecode.</sys:String>
+    <sys:String x:Key="str.Script.CountEvents">{0:N0} statement(s), {1:N0} bytes of bytecode, {2:N0} event(s).</sys:String>
+    <!-- {0} = what it stopped on and where, in the DLL's words: "unknown byte 0xEE at 0x01F4" -->
+    <sys:String x:Key="str.Script.Stopped">Not the whole function: {0}. The statements before that are shown, and nothing after it is guessed.</sys:String>
+    <sys:String x:Key="str.Script.OddJumps">{0:N0} jump(s) lead to no statement, so the bytecode was misread: do not rely on this text.</sys:String>
+    <sys:String x:Key="str.Script.Native">A native (C++) function: it has no bytecode. Disassemble in CE opens its machine code.</sys:String>
+    <sys:String x:Key="str.Script.NoBody">A script function with no body: a delegate's signature, or an event that this class declares and does not fill in.</sys:String>
+    <sys:String x:Key="str.Script.Unreadable">The function's bytecode could not be read from memory, so this says nothing about what it does.</sys:String>
+    <sys:String x:Key="str.Script.Unknown">The function's flags could not be read, so this says nothing about what it does. If the game unloaded it, search for it again.</sys:String>
+    <sys:String x:Key="str.Script.Back">← Back</sys:String>
+    <sys:String x:Key="str.Tip.Script.Back">Return to the function this one was opened from.</sys:String>
+    <sys:String x:Key="str.Script.Jump">Go to target</sys:String>
+    <sys:String x:Key="str.Tip.Script.Jump">Select the statement that the selected jump leads to. Double-clicking the row does the same.</sys:String>
+    <sys:String x:Key="str.Script.OpenCall">Open called function</sys:String>
+    <sys:String x:Key="str.Tip.Script.OpenCall">Show the script of the function that the selected statement calls, at the event's start for a call into the event graph. Not for a call by name: which function runs then depends on the object. Double-clicking the row does the same.</sys:String>
+    <sys:String x:Key="str.Script.Copy">Copy listing</sys:String>
+    <sys:String x:Key="str.Tip.Script.Copy">Copy the rows shown as text, with the function's name and the line above the list.</sys:String>
+    <sys:String x:Key="str.Script.Copied">Copied {0:N0} row(s)</sys:String>
+    <sys:String x:Key="str.Script.Close">Close</sys:String>
     <sys:String x:Key="str.FunctionProps.WriteSitesHeader">Write sites</sys:String>
     <sys:String x:Key="str.Tip.FunctionProps.WriteSitesHeader">The native instructions that write this field, found in the function's machine code: the first, and how many more. A field written in more places than the DLL keeps ends with '…'. Empty for a read and for Blueprint bytecode.</sys:String>
     <sys:String x:Key="str.FunctionProps.WriteSiteInCe">&#x2699; Write site in CE</sys:String>

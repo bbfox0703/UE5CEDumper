@@ -132,6 +132,7 @@ def build_args(c: PipeClient) -> dict:
     if addr:
         for k in ('get_object', 'walk_instance', 'get_related_objects', 'find_by_address',
                   'get_ce_pointer_info', 'read_array_elements', 'walk_function_props',
+                  'walk_function_script',
                   'find_refs_to_uobject', 'find_path_from_gworld', 'walk_functions',
                   'walk_class', 'find_property_xrefs', 'walk_datatable_rows',
                   'get_function_code_addr'):

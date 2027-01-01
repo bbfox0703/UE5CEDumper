@@ -7309,6 +7309,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         await HexAsync(CurrentAddress, CurrentObjectName);
     }
 
+    /// <summary>This UFunction's Blueprint bytecode as text.</summary>
+    [RelayCommand]
+    private async Task ShowFuncScriptAsync(FunctionInfoModel? func)
+    {
+        if (func == null || RefusedWhileFunctionsLoad(Res.Get("str.Script.Open"))) return;
+        await Views.FunctionScriptDialog.ShowForFunctionAsync(func.Name, func.Address, _dump, _platform);
+    }
+
     /// <summary>[AOBM-FUNC-DISASM] This UFunction's native code in CE's disassembler, plus a record to right-click.</summary>
     [RelayCommand]
     private async Task AsmFunctionAsync(FunctionInfoModel? func)

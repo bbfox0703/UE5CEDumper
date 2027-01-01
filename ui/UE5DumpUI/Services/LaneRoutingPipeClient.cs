@@ -51,6 +51,7 @@ public sealed class LaneRoutingPipeClient : IPipeClient
         "search_objects", "detect_noise_classes", "walk_world",
         "get_related_objects", "get_current_target",
         "find_property_xrefs", "find_functions_by_class", "walk_function_props",
+        "walk_function_script",
         "walk_datatable_rows",
         "invoke_function",
         "rescan", "trigger_scan", "apply_rescan",

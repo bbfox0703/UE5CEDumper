@@ -111,7 +111,7 @@ Wanted, not built.
 | `Heavier C3 scorer` | - | A stronger key scorer for Class Pivot: stability, compound keys and a ranked class shortlist. | nothing | todo |
 | `deny granularity` | - | Let the snapshot noise list deny one property of a class instead of the whole class. | nothing | todo |
 | `-style gzip blob storage` | - | Compress snapshot blobs, only if the database size becomes a problem. | nothing | todo |
-| `CFG-precise attribution` | - | A real Blueprint bytecode decoder for exact event attribution and wrapped writes, only when a wrong attribution is met. | nothing | todo |
+| `[BP-PSEUDOCODE-2027-01-01]` | - | Rebuild `if` blocks and loops from a Blueprint function's statements. Not decided: the Script view first has to show whether it is wanted. | the maintainer's decision | todo |
 | `Path 2 follow-ups` | - | Native cross-reference still lacks property to function lookup, indexed accesses, vtable calls and switch tables. | nothing | todo |
 | `ObjectProperty return resolution` | - | Show an invoke's returned object as name and class, and expand structs nested inside a returned struct. | nothing | todo |
 | `LiveWalker batch generator` | - | Export several mixed Live Walker rows as one CE table; needs its own UX design first. | nothing | todo |

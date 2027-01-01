@@ -4,7 +4,7 @@ This document describes every JSON command that `UE5Dumper.dll` serves on its na
 written for an AI agent or a program that drives the DLL directly: a client that reads only this
 file should be able to connect, ask for anything below, and parse every answer.
 
-Commands served: **108**
+Commands served: **109**
 
 - The DLL lives inside the game process. It gets there through the bundled Cheat Engine table
   (`UE5CEDumper.CT`), `inject-ue.ps1`, or a proxy DLL (`version.dll` and others) in the game's
@@ -1695,6 +1695,7 @@ Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
 | `odd_jumps` | int | Jumps that lead to no statement. Not 0: the bytecode was misread, and the text is not to be relied on. |
 | `total` / `first` / `truncated` | int / int / bool | Statements decoded; the index of `lines[0]`; whether more follow the last line. |
 | `entries[].at` / `name` | int / string | An event graph (`ExecuteUbergraph_*`): where each event starts. |
+| `lines` | array | The statements, in the order they are stored. |
 | `lines[].at` / `op` / `text` | int / string / string | Offset, opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
 | `lines[].target` | int | Present for a jump or a push: the offset it names. |
 | `lines[].calls[]` | array | Present when it calls: `name`; `func_addr` unless the call is by name (which function runs then depends on the object); `entry` when the first argument is an integer constant (an event's start in the event graph). |

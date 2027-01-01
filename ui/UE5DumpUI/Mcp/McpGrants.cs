@@ -89,7 +89,7 @@ public sealed partial class McpGrants
         "find_live_instance", "get_object", "find_by_address", "list_classes", "walk_class", "walk_functions",
         "walk_instance", "read_array_elements", "read_mem", "walk_world", "find_refs_to_uobject",
         "find_path_from_gworld", "get_related_objects", "get_current_target", "search_properties",
-        "find_property_xrefs", "walk_function_props", "get_function_code_addr", "find_functions_by_class",
+        "find_property_xrefs", "walk_function_props", "walk_function_script", "get_function_code_addr", "find_functions_by_class",
         "list_all_functions", "list_enums", "get_ce_pointer_info", "walk_datatable_rows", "begin_value_scan",
         "refine_value_scan", "query_candidates", "end_value_scan", "pipe_clients", "get_offsets", "get_holds",
         "teleport_get_pose", "get_movement_params", "get_time_state", "get_forced_fields", "seethrough_get_state",
