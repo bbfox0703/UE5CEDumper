@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2027-01-01 (build 3857) — A teleport that failed stays failed, and Recall last still knows the way back
+
+- **A teleport refused because the game did not answer no longer happens later** `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]`, for a
+  character on a mount or in a vehicle. It moved the character once the game went on. On foot it still completes late, as
+  the character is already at that place.
+- **A teleport that failed and moved nothing no longer replaces the last position**, so Recall last returns to where it did
+  before. When the character may have moved before the failure, the place it left is kept.
+- **Checked on a running game** (DumperTest, UE 5.4): attached and with the game thread stopped, the jump is refused and the
+  character is still in its place after the game goes on. The last position rests on its tests.
+- Build 3856 lacked the last part of this and was never handed out.
+- UE5DumpUI.exe (AOT-trimmed) 68,248,064 bytes; UE5Dumper.dll 4,142,592 bytes.
+
 ## 2027-01-01 (build 3855) — A teleport that did not arrive says so, and the Fly and See-through cards show what is running
 
 - **A teleport that the game undid says that the character is not there** `[TELEPORT-NOT-THERE-2027-01-01]`. It read as a success. A
