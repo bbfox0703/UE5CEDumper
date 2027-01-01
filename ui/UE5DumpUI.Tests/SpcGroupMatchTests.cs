@@ -167,6 +167,41 @@ public class SpcGroupMatchTests : IDisposable
         Assert.Equal(1, c.InstanceIndex);
     }
 
+    // [SNAPGROUP-SIBLING-MIX] Spawn siblings (Foo_1, Foo_2) share one identity across sessions. Their fields are still
+    // two objects': a match may not take one from each.
+    [Theory]
+    [InlineData(SpcJoinMode.Strict)]
+    [InlineData(SpcJoinMode.Loose)]
+    [InlineData(SpcJoinMode.InSession)]
+    public async Task SpawnSiblings_AreNotOneObject(SpcJoinMode mode)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        SnapshotCapturedObject[] At(int v) => new[]
+        {
+            ObjWithArray(1, "BP_A_C", "Arr", (0, IntHex(v))),
+            ObjWithArray(2, "BP_A_C", "Arr", (1, IntHex(v))),
+            ObjWithArray(3, "BP_B_C", "Arr", (0, IntHex(v)), (1, IntHex(v))),   // one object that does hold both
+        };
+        var ids = await SeedSeqAsync(ct, At(100), At(50));
+        var q = Query(ids,
+            Slot(Cell(SpcPredicateKind.Any), Cell(SpcPredicateKind.Decreased)),
+            Slot(Cell(SpcPredicateKind.Any), Cell(SpcPredicateKind.Decreased)));
+        q.JoinMode = mode;
+        Assert.Equal(3, Assert.Single((await _store.SpcGroupQueryAsync(q, ct)).Candidates).InstanceIndex);
+
+        var two = await _store.GroupMatchAsync(new SnapshotGroupQuery
+        {
+            SnapshotIds = ids.ToList(), JoinMode = mode, Deep = true,
+            Slots =
+            {
+                new SnapshotGroupSlotInput { ScanType = ValueScanType.Decreased, DataType = ValueScanDataType.NumericNoByte },
+                new SnapshotGroupSlotInput { ScanType = ValueScanType.Decreased, DataType = ValueScanDataType.NumericNoByte },
+            },
+        }, ct);
+        Assert.Null(two.Error);
+        Assert.Equal(3, Assert.Single(two.Candidates).InstanceIndex);
+    }
+
     [Fact]
     public async Task AbsoluteMatrix_WindowCutsOutOfRangeField()
     {
