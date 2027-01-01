@@ -102,7 +102,7 @@ public interface IDumpService
         IReadOnlyList<(string Addr, string? ClassAddr)> items,
         int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false,
         bool lean = false, CancellationToken ct = default);
-    Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, int arrayLimit = 64, CancellationToken ct = default);
+    Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, CancellationToken ct = default);
     // newestFirst: scan GObjects from the high (most-recently-allocated) end so
     // the newest runtime spawns survive the limit cap (catch a just-spawned
     // enemy). Default low->high keeps the oldest matches (CDO / class-default /

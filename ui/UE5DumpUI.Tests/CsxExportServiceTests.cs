@@ -90,7 +90,7 @@ public class StubDumpService : IDumpService
     public virtual Task WriteMemAsync(string addr, byte[] data, CancellationToken ct = default) => throw new NotImplementedException();
     public Task WatchAsync(string addr, int size, int intervalMs, CancellationToken ct = default) => throw new NotImplementedException();
     public Task UnwatchAsync(string addr, CancellationToken ct = default) => throw new NotImplementedException();
-    public virtual Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, int arrayLimit = 64, CancellationToken ct = default)
+    public virtual Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, CancellationToken ct = default)
         => Task.FromResult(new WorldWalkResult
         {
             WorldAddr = "0xA8B0", WorldName = "TestWorld",

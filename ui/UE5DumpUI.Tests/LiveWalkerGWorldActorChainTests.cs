@@ -29,7 +29,7 @@ public class LiveWalkerGWorldActorChainTests
 
     private sealed class WorldStub : StubDumpService
     {
-        public override Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, int arrayLimit = 64,
+        public override Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200,
             CancellationToken ct = default)
             => Task.FromResult(new WorldWalkResult
             {

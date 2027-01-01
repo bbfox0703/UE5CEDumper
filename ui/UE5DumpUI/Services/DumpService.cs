@@ -755,10 +755,9 @@ public sealed class DumpService : IDumpService
         return all;
     }
 
-    public async Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, int arrayLimit = 64, CancellationToken ct = default)
+    public async Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, CancellationToken ct = default)
     {
         var req = new JsonObject { ["cmd"] = "walk_world", ["limit"] = actorLimit };
-        if (arrayLimit != 64) req["array_limit"] = arrayLimit;
         var res = await _pipe.SendAsync(req, ct);
         CheckResponse(res);
 

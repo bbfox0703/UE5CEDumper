@@ -946,7 +946,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             _replacedSpine = null;   // explicit "start over" — see _replacedSpine
             IsBookmarkSaveMode = false;
 
-            var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit);
+            var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth);
             _cachedWorld = world;
 
             Breadcrumbs.Clear();
@@ -4846,7 +4846,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     // so re-walk it fresh — GWorld is a stable singleton, so this restores
                     // correctly even after a game restart. An in-session bookmark reuses the
                     // cached walk.
-                    _cachedWorld ??= await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit);
+                    _cachedWorld ??= await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth);
                     if (RenderSuperseded(lastBc, "Bookmark")) return;
                     PopulateFromWorld(_cachedWorld);
                 }
@@ -4956,7 +4956,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         {
             if (root.FieldName == "GWorld")
             {
-                freshWorld = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit);
+                freshWorld = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth);
                 if (freshWorld == null || string.IsNullOrEmpty(freshWorld.WorldAddr)) return null;
                 curAddr = freshWorld.WorldAddr;
             }
@@ -6845,7 +6845,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (_cachedWorld != null && CurrentAddress == _cachedWorld.WorldAddr
                 && Breadcrumbs.Count == 1)
             {
-                var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit, ct: ct);
+                var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, ct: ct);
                 if (Superseded()) return;
                 _cachedWorld = world;
                 PopulateFromWorld(world);
