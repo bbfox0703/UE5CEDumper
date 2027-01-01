@@ -672,7 +672,7 @@ static uintptr_t g_cFiller[kFillerClasses];
 static uintptr_t g_cPcParty, g_cPcScore, g_cPawnScore, g_cPcKwPos, g_cPcKwNeg, g_cPcCand, g_cPawnCand, g_cPcDedup,
     g_cPawnDedup, g_cPcSort, g_cPcHorde, g_cPcHorde2, g_cPcHorde3, g_cPcHorde3b, g_cPcComp1, g_cPcComp17,
     g_cPawnComp1, g_cPcComp16, g_cPawnComp16, g_cPcComp3, g_cPawnComp3, g_cPcOuter, g_cPcClass, g_cPcTrap,
-    g_cPcCancel3, g_cPawnCancel3, g_cPcCancel4, g_cPawnCancel4, g_cPawnMargin, g_cPawnZero, g_cPawnFind1,
+    g_cPcCancel3, g_cPawnCancel3, g_cPcCancel4, g_cPawnCancel4, g_cPawnMargin, g_cPawnZero, g_cPawnFind1, g_cPawnEvents,
     g_cPcBareTargets, g_cPawnExcl, g_cPcCompQ, g_cPawnCompQ;
 // The UE4 (UProperty) twins: distinct class objects, because Aura's reference metadata ignores bUseFProperty.
 static uintptr_t g_cWorldU, g_cGameInstanceU, g_cLocalPlayerU, g_cPcU, g_cHeroU;
@@ -741,7 +741,8 @@ static uintptr_t g_pcQ, g_heroQ, g_cQ, g_tQ;
 static uintptr_t g_pcX, g_heroX, g_pcY, g_heroY, g_cY, g_pY, g_tY, g_tpY, g_enemyY, g_pcZ, g_heroZ, g_cZa, g_cZb, g_pZ,
     g_tZb, g_tpZ;
 // PICK.
-static uintptr_t g_pcM, g_heroM, g_enemyM, g_aM, g_pcZ0, g_heroZ0, g_pZ0, g_pcE, g_heroE, g_pcF, g_heroF, g_tcF;
+static uintptr_t g_pcM, g_heroM, g_enemyM, g_aM, g_pcZ0, g_heroZ0, g_pZ0, g_pcE, g_heroE, g_pcF, g_heroF, g_tcF, g_pcV, g_heroV;
+static int32_t g_binding[4];   // one FScriptDelegate: {index, serial, FName}
 // CLAMP: more distinct pawns than the 64 cap, in ascending address order.
 constexpr int kPartySize = 70;
 static uintptr_t g_pcParty, g_heroParty;
@@ -926,6 +927,10 @@ static void FxBuildClasses() {
     g_cPawnMargin = pawnClass("PawnMargin", FxObjFields({ "CurrentTarget", "TargetProp" }));
     g_cPawnZero = pawnClass("PawnZero", FxObjF("OwnerPawn", kSlot0));
     g_cPawnFind1 = pawnClass("PawnFind1", FxObjF("TargetingComponent", kSlot0));
+    g_cPawnEvents = pawnClass("PawnEvents",
+                              FxChainFields({ FxField("DelegateProperty", "OnTargetChanged", kSlot0, 8 + DynOff::SizeofFName()),
+                                              FxField("MulticastInlineDelegateProperty", "OnEnemyKilled", kSlot0 + 0x20,
+                                                      kTArrayBytes) }));
     g_cPcBareTargets = pcClass("PcBareTargets", 0);
     g_cPawnExcl = pawnClass("PawnExcl",
                             FxObjFields({ "LockOnSelf", "FocusPC", "TargetAck", "HostileRaw", "EnemyRef" }));
@@ -1323,6 +1328,8 @@ static void FxBuildObjects() {
     g_heroE = FxObj(g_cHeroBare, "Hero_E");
     g_pcF = FxObj(g_cGameCtrl, "PC_F");
     g_heroF = FxObjBig(g_cPawnFind1, "Hero_F");
+    g_pcV = FxObj(g_cGameCtrl, "PC_V");
+    g_heroV = FxObjBig(g_cPawnEvents, "Hero_V");
     g_tcF = FxComp(g_cTargetHolder, "TC_f", g_heroF);
 
     // ── CLAMP: Party_00 .. Party_69 in ascending address order ──
@@ -1601,6 +1608,11 @@ static void FxPlantDefaults() {
     FxDefPair(g_pcE, g_heroE);
     FxDefPair(g_pcF, g_heroF);
     FxDefPtr(g_heroF, kSlot0, g_tcF);       // TargetingComponent
+    FxDefPair(g_pcV, g_heroV);
+    FxDefWeak(g_heroV, kSlot0, kSlotEnemyW, kSerialEnemyW);   // OnTargetChanged
+    g_binding[0] = kSlotEnemyW;
+    g_binding[1] = kSerialEnemyW;
+    FxDefTArray(g_heroV, kSlot0 + 0x20, FxAddr(g_binding), 1, 1);   // OnEnemyKilled
 
     // ── CLAMP ──
     FxDefPair(g_pcParty, g_heroParty);
@@ -4425,8 +4437,34 @@ static void BlockPick() {
         const auto& r = Detect();
         const auto tcf = FxCandOf(g_tcF, kScoreNearKwNonActor, g_heroF, "TargetingComponent", FxOff::kSlot0,
                                   Why("TargetingComponent", FxWhy::kNotActor));
-        CandsAre("PICK.07 a component auto-picks: [TC_f 5, index 4, through the pawn] (COMP.06)", r, { tcf });
-        check("PICK.07 a component auto-picks: resolved (FIND-1, pinned as today)", r.resolved, FxResultStr(r));
+        CandsAre("PICK.07 a component alone: listed [TC_f 5, index 4, through the pawn] (COMP.06)", r, { tcf });
+        check("PICK.07 a component alone: not resolved -- a target must be an actor [EDEL-AUTO-PICK-2027-01-01]", !r.resolved,
+              FxResultStr(r));
+        NoteIs("PICK.07 a component alone: N5", r, FxNote::kN5);
+    }
+
+    // ── PICK.08: the enemy was destroyed and garbage collection has not run yet ──
+    {
+        Begin(g_pcM);
+        FxSetFlags(g_enemyM, kRfMirroredGarbage);
+        const auto& r = Detect(kSeeAll);
+        bool dead = false;
+        for (const auto& c : r.candidates) dead = dead || c.addr == g_enemyM;
+        check("PICK.08 a destroyed enemy in CurrentTarget is no candidate [EDEL-AUTO-PICK-2027-01-01]", !dead, FxResultStr(r));
+        FxSetFlags(g_enemyM, 0);
+    }
+
+    // ── PICK.09: the listener of an event named for a target, bound to it by a delegate ──
+    {
+        Begin(g_pcV);
+        std::vector<Aura::OutgoingPtr> edges;
+        Aura::CollectOutgoingObjectPtrs(g_heroV, edges, 64);
+        int bound = 0;
+        for (const auto& e : edges) bound += e.target == g_enemyW;
+        check("PICK.09 the fixture: both events lead to their listener", bound == 2, FxFmt("%d edges", bound));
+        const auto& r = Detect(kSeeAll);
+        check("PICK.09 a listener of OnTargetChanged / OnEnemyKilled is no candidate [EDEL-AUTO-PICK-2027-01-01]",
+              r.candidates.empty() && !r.resolved, FxResultStr(r));
     }
 }
 
