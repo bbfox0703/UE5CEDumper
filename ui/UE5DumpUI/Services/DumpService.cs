@@ -1586,7 +1586,7 @@ public sealed class DumpService : IDumpService
     }
 
     public async Task<FunctionScriptResult> WalkFunctionScriptAsync(
-        string funcAddr, int first, int limit, CancellationToken ct = default)
+        string funcAddr, int first, int limit, bool inlineTemps, CancellationToken ct = default)
     {
         var req = new JsonObject
         {
@@ -1594,6 +1594,7 @@ public sealed class DumpService : IDumpService
             ["func_addr"] = funcAddr,
             ["first"] = first,
             ["limit"] = limit,
+            ["inline_temps"] = inlineTemps,
         };
         var res = await _pipe.SendAsync(req, ct);
         CheckResponse(res);
@@ -1611,6 +1612,7 @@ public sealed class DumpService : IDumpService
             Stop        = res["stop"]?.GetValue<string>() ?? "",
             OddJumps    = res["odd_jumps"]?.GetValue<int>() ?? 0,
             Total       = res["total"]?.GetValue<int>() ?? 0,
+            Inlined     = res["inlined"]?.GetValue<int>() ?? 0,
             First       = res["first"]?.GetValue<int>() ?? 0,
             Truncated   = res["truncated"]?.GetValue<bool>() ?? false,
             Entries     = Objects(res["entries"]).Select(e => new FunctionScriptEntry

@@ -6795,7 +6795,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             const int32_t first = (std::max)(0, IntOf(request, "first", 0));
             const int32_t limit = std::clamp(IntOf(request, "limit", 5000), 1, 20000);
 
-            const auto res = Aura::WalkFunctionScript(funcAddr, first, limit);
+            const auto res = Aura::WalkFunctionScript(funcAddr, first, limit, request.value("inline_temps", false));
 
             json data;
             data["query_addr"]   = addrStr;
@@ -6807,6 +6807,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (!res.stop.empty()) { data["stop"] = res.stop; data["stop_at"] = res.stopAt; }
             data["odd_jumps"]    = res.oddJumps;
             data["total"]        = res.total;
+            if (res.inlined >= 0) data["inlined"] = res.inlined;
             data["first"]        = res.first;
             data["truncated"]    = res.truncated;
             json entries = json::array();

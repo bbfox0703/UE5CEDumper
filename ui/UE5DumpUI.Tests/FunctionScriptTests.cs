@@ -36,17 +36,19 @@ public class FunctionScriptTests
             return (JsonObject)JsonNode.Parse("""
                 {"ok":true,"query_addr":"0x10","func_name":"Hit","owner_class":"Enemy_C","method":"bytecode",
                  "script_bytes":90,"complete":false,"stop":"unknown byte 0xEE at 0x0020","stop_at":32,"odd_jumps":2,
-                 "total":7,"first":3,"truncated":true,"entries":[{"at":5,"name":"Tick"}],
+                 "total":7,"inlined":4,"first":3,"truncated":true,"entries":[{"at":5,"name":"Tick"}],
                  "lines":[{"at":5,"op":"JumpIfNot","text":"if not (x) goto 0014","target":20,
                            "calls":[{"name":"A","func_addr":"0xAA","entry":12},{"name":"B"}],"events":[0]},
                           {"at":9,"op":"Return","text":"return"}]}
                 """)!;
         });
         var r = await new DumpService(pipe, new MockLoggingService(), UE5DumpUI.Core.IdentityCodePage.Instance)
-            .WalkFunctionScriptAsync("0x10", 3, 2, TestContext.Current.CancellationToken);
+            .WalkFunctionScriptAsync("0x10", 3, 2, true, TestContext.Current.CancellationToken);
 
         Assert.Equal(("walk_function_script", "0x10", 3, 2), ((string)sent!["cmd"]!, (string)sent["func_addr"]!,
             (int)sent["first"]!, (int)sent["limit"]!));
+        Assert.True((bool)sent["inline_temps"]!);
+        Assert.Equal(4, r.Inlined);
         Assert.Equal(("Hit", "Enemy_C", "bytecode", 90), (r.FuncName, r.OwnerClass, r.Method, r.ScriptBytes));
         Assert.Equal((false, "unknown byte 0xEE at 0x0020", 2, 7, 3, true),
             (r.Complete, r.Stop, r.OddJumps, r.Total, r.First, r.Truncated));
@@ -60,6 +62,13 @@ public class FunctionScriptTests
         Assert.Empty(r.Lines[1].Calls);
         Assert.Empty(r.Lines[1].Events);
     }
+
+    [Fact]
+    public void The_status_counts_the_statements_that_are_written_into_others()
+        => Assert.Equal(
+            "8 statement(s), 90 bytes of bytecode. 3 of them set a temporary and are written where it is used.",
+            FunctionScriptListing.Status(new FunctionScriptResult
+                { Method = "bytecode", Complete = true, Total = 5, Inlined = 3, ScriptBytes = 90 }).Text);
 
     [Fact]
     public void A_label_stands_in_front_of_each_events_first_statement()

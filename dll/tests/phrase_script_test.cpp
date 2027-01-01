@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -420,6 +421,9 @@ static void Fuzz() {
             const Line l = Write(s, static_cast<int32_t>(i), f);
             if (l.text.empty() || l.text.size() > kMaxLineChars + 3) ++bad;
         }
+        const Folding fold = Fold(s, { 0 }, f);
+        if (fold.lines.size() != fold.from.size() || fold.lines.size() + fold.values.size() != s.statements.size()) ++bad;
+        for (const int32_t i : fold.lines) if (Write(s, i, f, &fold).text.empty()) ++bad;
         (void)PropertyUses(s);
         if (s.Complete()) (void)Reached(s, 0);
     }
@@ -427,7 +431,304 @@ static void Fuzz() {
     Is("Z.02 some of them decode", complete > 100);
 }
 
+// ── temporaries written where they are used ──────────────────────────────────
+
+enum : uint64_t {
+    Pure = 0x5000, Impure, Results, Anything,       // what each does: see Talk::Describe
+    LocalA = 0x6000, LocalB, SelfX = 0x7000, SelfY, T0 = 0x8000,
+};
+struct Talk : Fake {
+    Talk() {
+        n[Pure] = "Pure"; n[Impure] = "Impure"; n[Results] = "Results"; n[Anything] = "Anything";
+        n[LocalA] = "A"; n[LocalB] = "B"; n[SelfX] = "X"; n[SelfY] = "Y";
+    }
+    std::string Property(uint64_t a) override { return a >= T0 && a < T0 + 0x1000 ? "Temp_" + std::to_string(a - T0) : of(a); }
+    std::string FunctionClass(uint64_t) override { return ""; }
+    uint64_t OnSelf(const std::string& name) override { return name == "OnDamaged" ? Pure : 0; }
+    Callee Describe(uint64_t f) override {
+        switch (f) {
+        case Pure: return { true, 0, 0 };
+        case Impure: return { false, 0, 0 };
+        case Results: return { true, 2, 2 };        // its second argument is a result
+        default: return {};
+        }
+    }
+};
+
+static std::string Folded(const Code& c, const std::vector<int32_t>& entries = {}) {
+    const Script s = Decode(c.b, Format::For(504));
+    Talk names;
+    const Folding f = Fold(s, entries, names);
+    std::string out;
+    for (size_t i = 0; i + 1 < f.lines.size(); ++i) out += (i ? " | " : "") + Write(s, f.lines[i], names, &f).text;
+    return s.Complete() ? out : "STOPPED";
+}
+static Code Def(int t) { return Code().op(OpLetObj).local(T0 + t); }
+static Code Then(std::initializer_list<Code> parts) {
+    Code all;
+    for (const Code& p : parts) all.b.insert(all.b.end(), p.b.begin(), p.b.end());
+    return all;
+}
+static Code CallOf(uint64_t f, std::initializer_list<Code> args) {
+    Code c;
+    c.op(OpCallMath).ptr(f);
+    for (const Code& a : args) c.b.insert(c.b.end(), a.b.begin(), a.b.end());
+    return c.op(OpEndFunctionParms);
+}
+static Code Loc(uint64_t v) { return Code().local(v); }
+static Code Tmpv(int t) { return Code().local(T0 + t); }
+static Code SelfV(uint64_t v) { return Code().self(v); }
+static Code Set(uint64_t selfVar) { return Code().op(OpLetObj).self(selfVar); }
+static const Code kEnd = Code().done();
+
+static void Folds() {
+    Eq("T.01 two values into the call that takes them",
+       Folded(Then({ Def(0), CallOf(Pure, { Loc(LocalA) }), Def(1), CallOf(Pure, { Loc(LocalB) }), CallOf(Impure, { Tmpv(0), Tmpv(1) }), kEnd })),
+       "Impure(Pure(A), Pure(B)) | return");
+    Eq("T.02 a chain", Folded(Then({ Def(0), SelfV(SelfX), Def(1), CallOf(Pure, { Tmpv(0) }), Set(SelfX), Tmpv(1), kEnd })),
+       "self.X = Pure(self.X) | return");
+    Eq("T.03 read twice", Folded(Then({ Def(0), SelfV(SelfX), CallOf(Impure, { Tmpv(0), Tmpv(0) }), kEnd })),
+       "Temp_0 = self.X | Impure(Temp_0, Temp_0) | return");
+    Eq("T.04 filled twice", Folded(Then({ Def(0), SelfV(SelfX), Def(0), SelfV(SelfY), CallOf(Impure, { Tmpv(0) }), kEnd })),
+       "Temp_0 = self.X | Temp_0 = self.Y | Impure(Temp_0) | return");
+    Eq("T.05 a variable its author named", Folded(Then({ Code().op(OpLetObj).local(LocalA), SelfV(SelfX), Set(SelfY), Loc(LocalA), kEnd })),
+       "A = self.X | self.Y = A | return");
+    Eq("T.06 what it reads is written in between",
+       Folded(Then({ Def(0), SelfV(SelfX), Set(SelfX), Code().intc(1), Set(SelfY), Tmpv(0), kEnd })),
+       "Temp_0 = self.X | self.X = 1 | self.Y = Temp_0 | return");
+    Eq("T.07 ...or is not", Folded(Then({ Def(0), Loc(LocalA), Set(SelfX), Code().intc(1), Set(SelfY), Tmpv(0), kEnd })),
+       "self.X = 1 | self.Y = A | return");
+    Eq("T.08 a call that changes things does not pass an argument before it",
+       Folded(Then({ Def(0), CallOf(Impure, {}), CallOf(Impure, { SelfV(SelfX), Tmpv(0) }), kEnd })),
+       "Temp_0 = Impure() | Impure(self.X, Temp_0) | return");
+    Eq("T.09 nor goes into a branch", Folded(Then({ Def(0), CallOf(Impure, {}), Set(SelfX),
+           Code().op(OpSwitchValue).raw<uint16_t>(1).i32(0).local(LocalA).intc(1).i32(0).local(T0).intc(2), kEnd })),
+       "Temp_0 = Impure() | self.X = select(A, 1: Temp_0, else 2) | return");
+    Eq("T.10 a call that only reads does", Folded(Then({ Def(0), CallOf(Pure, {}), Set(SelfX),
+           Code().op(OpSwitchValue).raw<uint16_t>(1).i32(0).local(LocalA).intc(1).i32(0).local(T0).intc(2), kEnd })),
+       "self.X = select(A, 1: Pure(), else 2) | return");
+    Eq("T.11 two that change things keep their order",
+       Folded(Then({ Def(0), CallOf(Impure, { Code().intc(1) }), Def(1), CallOf(Impure, { Code().intc(2) }), CallOf(Pure, { Tmpv(1), Tmpv(0) }), kEnd })),
+       "Temp_0 = Impure(1) | Pure(Impure(2), Temp_0) | return");
+    Eq("T.12 an argument that is a result", Folded(Then({ Def(0), Loc(LocalA), CallOf(Results, { Loc(LocalB), Tmpv(0) }), kEnd })),
+       "Temp_0 = A | Results(B, Temp_0) | return");
+    Eq("T.13 a part of it is assigned", Folded(Then({ Def(0), Loc(LocalA), Code().op(OpLetObj).var(OpStructMemberContext, Armor).local(T0).intc(1), kEnd })),
+       "Temp_0 = A | Temp_0.Armor = 1 | return");
+    Eq("T.14 an object to assign a field of", Folded(Then({ Def(0), SelfV(SelfX), Code().op(OpLetObj).ctx().local(T0).mid().self(Health).intc(1), kEnd })),
+       "self.X.Health = 1 | return");
+    Eq("T.15 a function of the object itself, by name",
+       Folded(Then({ Def(0), Code().op(OpVirtualFunction).name(1).op(OpEndFunctionParms), CallOf(Impure, { SelfV(SelfX), Tmpv(0) }), kEnd })),
+       "Impure(self.X, OnDamaged()) | return");
+    Eq("T.16 the same name on another object is anyone's",
+       Folded(Then({ Def(0), Code().ctx().self(Owner_).mid().op(OpVirtualFunction).name(1).op(OpEndFunctionParms), CallOf(Impure, { SelfV(SelfX), Tmpv(0) }), kEnd })),
+       "Temp_0 = self.Owner.OnDamaged() | Impure(self.X, Temp_0) | return");
+    Eq("T.17 an array, a set, a map and a delegate",
+       Folded(Then({ Code().op(OpSetArray).local(T0).intc(1).intc(2).op(OpEndArray), Code().op(OpSetSet).local(T0 + 1).i32(1).intc(3).op(OpEndSet),
+                     Code().op(OpSetMap).local(T0 + 2).i32(1).intc(4).intc(5).op(OpEndMap), Code().op(OpBindDelegate).name(1).local(T0 + 3).op(OpSelf),
+                     CallOf(Impure, { Tmpv(0), Tmpv(1), Tmpv(2), Tmpv(3) }), kEnd })),
+       "Impure([1, 2], {3}, {4: 5}, bind(self, 'OnDamaged')) | return");
+
+    // A jump, a latent call's way back and an event can all lead to the statement that reads the temporary.
+    Code jump = Then({ Code().op(OpJumpIfNot).i32(0).local(LocalA), Def(0), Code().intc(1) });
+    const int32_t to = jump.at();
+    std::memcpy(jump.b.data() + 1, &to, 4);
+    jump = Then({ jump, Set(SelfX), Tmpv(0), kEnd });
+    const std::string apart = "Temp_0 = 1 | self.X = Temp_0 | return";
+    Is("T.18 a jump leads in between", Folded(jump).find(apart) != std::string::npos);
+    Code wait = Then({ CallOf(Impure, { Code().op(OpSkipOffsetConst).i32(0) }), Def(0), Code().intc(1) });
+    const int32_t on = wait.at();
+    std::memcpy(wait.b.data() + 10, &on, 4);
+    wait = Then({ wait, Set(SelfX), Tmpv(0), kEnd });
+    Is("T.19 a latent call goes on in between", Folded(wait).find(apart) != std::string::npos);
+    const Code plain = Then({ Def(0), Code().intc(1), Set(SelfX), Tmpv(0), kEnd });
+    Eq("T.20 an event starts in between", Folded(plain, { Then({ Def(0), Code().intc(1) }).at() }), apart);
+    Eq("T.21 ...or before both", Folded(plain, { 0 }), "self.X = 1 | return");
+    Is("T.22 a script that is misread keeps its lines", [&] {
+        const Code odd = Then({ plain.b.size() ? Def(0) : Code(), Code().intc(1), Set(SelfX), Tmpv(0), Code().op(OpJump).i32(3), kEnd });
+        return Folded(odd).rfind("Temp_0 = 1 | self.X = Temp_0", 0) == 0;
+    }());
+    Eq("T.23 another event can reach an event graph's variables",
+       Folded(Then({ Code().op(OpComputedJump).local(Index), Def(0), Loc(LocalA), CallOf(Impure, {}), Set(SelfX), Tmpv(0), kEnd })),
+       "goto [Index] | Temp_0 = A | Impure() | self.X = Temp_0 | return");
+
+    // Where a line starts: at the first statement that went into it, so that what led there still does.
+    {
+        const Code c = Then({ Set(SelfY), Code().intc(1), Def(0), Code().intc(1), Def(1), CallOf(Pure, { Tmpv(0) }), Set(SelfX), Tmpv(1), kEnd });
+        const Script s = Decode(c.b, Format::For(504));
+        Talk names;
+        const Folding f = Fold(s, {}, names);
+        Is("T.24 a line's offset", f.lines == std::vector<int32_t>{ 0, 3, 4, 5 } && f.from[1] == Then({ Set(SelfY), Code().intc(1) }).at()
+               && f.from[2] == s.nodes[s.statements[4]].at);
+        Line l = Write(s, 3, names, &f);
+        Is("T.25 the calls inside it", l.calls.size() == 1 && l.calls[0].func == Pure);
+    }
+    Code big, args;
+    for (int i = 0; i < 60; ++i) args = Then({ args, Code().intc(i) });
+    big = Then({ Def(0), Code().op(OpArrayConst).ptr(Index).i32(60), args, Code().op(OpEndArrayConst), Set(SelfX), Tmpv(0), kEnd });
+    Is("T.26 a long value stays a line of its own", Folded(big).find("self.X = Temp_0") != std::string::npos);
+}
+
+// The folded text means what the script does: random scripts are run as they are, and as their folded lines read.
+class Machine {
+public:
+    Machine(const Script& s, const Folding* f, bool frame) : s_(s), f_(f), frame_(frame) {}
+    std::map<uint64_t, int64_t> vars{ { LocalA, 3 }, { LocalB, 5 }, { SelfX, 7 }, { SelfY, 11 } };
+    int64_t world = 1;
+
+    void Run() {
+        const size_t count = f_ ? f_->lines.size() : s_.statements.size();
+        for (size_t i = 0; i < count;) {
+            const Node& n = s_.nodes[s_.statements[f_ ? f_->lines[i] : static_cast<int32_t>(i)]];
+            if (n.op == OpReturn) return;
+            if (n.op == OpJumpIfNot) {
+                if (Eval(s_.nodes[n.first]) % 2 == 0) {
+                    if (f_) i = std::find(f_->from.begin(), f_->from.end(), n.num) - f_->from.begin();
+                    else i = s_.StatementAt(static_cast<int32_t>(n.num));
+                    continue;
+                }
+            } else if (n.op != OpComputedJump) {
+                Eval(n);
+            }
+            ++i;
+        }
+    }
+
+private:
+    const Script&  s_;
+    const Folding* f_;
+    bool           frame_;
+
+    int64_t Eval(const Node& n) {
+        switch (n.op) {
+        case OpIntConst: return n.num;
+        case OpLocalVariable:
+            if (f_)
+                if (const auto it = f_->values.find(n.ptr); it != f_->values.end()) return Eval(s_.nodes[s_.nodes[s_.nodes[it->second].first].next]);
+            return vars[n.ptr];
+        case OpInstanceVariable: return vars[n.ptr];
+        case OpLetObj: {
+            const int64_t v = Eval(s_.nodes[s_.nodes[n.first].next]);
+            return vars[s_.nodes[n.first].ptr] = v;
+        }
+        case OpSwitchValue: {
+            const Node* c = &s_.nodes[n.first];
+            const int64_t key = Eval(*c);
+            const Node* want = &s_.nodes[c->next];
+            const Node* value = &s_.nodes[want->next];
+            return Eval(key == Eval(*want) ? *value : s_.nodes[value->next]);
+        }
+        case OpCallMath: {
+            std::vector<int64_t> v;
+            std::vector<uint64_t> place;
+            for (int32_t c = n.first; c >= 0; c = s_.nodes[c].next) {
+                const Node& a = s_.nodes[c];
+                const bool filled = f_ && f_->values.count(a.ptr) && a.op == OpLocalVariable;
+                place.push_back((a.op == OpLocalVariable && !filled) || a.op == OpInstanceVariable ? a.ptr : 0);
+                v.push_back(n.ptr == Results && v.size() == 1 ? 0 : Eval(a));
+            }
+            int64_t h = static_cast<int64_t>(n.ptr) + world + vars[SelfX] * 3 + vars[SelfY] * 5;   // what it can see
+            for (const int64_t x : v) h = Mix(h, x);
+            if (n.ptr == Results && place[1]) vars[place[1]] = Mix(h, 2);
+            if (n.ptr == Impure || n.ptr == Anything) {
+                world = Mix(world, h);
+                vars[SelfX] = Mix(vars[SelfX], h);
+                if (frame_) {                       // it led to another event of the graph
+                    world = Mix(world, vars[LocalA] + vars[LocalB]);
+                    vars[LocalA] = Mix(vars[LocalA], h);
+                }
+            }
+            if (n.ptr == Anything)
+                for (const uint64_t p : place) if (p) vars[p] = Mix(h, static_cast<int64_t>(p));
+            return Mix(h, 1);
+        }
+        default: return 0;
+        }
+    }
+    static int64_t Mix(int64_t a, int64_t b) { return static_cast<int64_t>((static_cast<uint64_t>(a) * 1000003u) ^ static_cast<uint64_t>(b)) % 1000000007; }
+};
+
+static void SameProgram() {
+    std::mt19937 rng(20270102);
+    int wrong = 0, folded = 0, scripts = 0, kept = 0;
+    for (int round = 0; round < 60000; ++round) {
+        const bool frame = rng() % 3 == 0;
+        int temps = 0;
+        std::vector<int> ready;                     // filled, and not yet read
+        const auto value = [&](auto& self, int depth) -> Code {
+            const unsigned k = rng() % 10;
+            if (k < 4 && !ready.empty()) {
+                const size_t at = ready.size() - 1 - rng() % (std::min)(ready.size(), size_t{ 3 });
+                const int t = ready[at];
+                if (rng() % 6) ready.erase(ready.begin() + at);
+                return Tmpv(t);
+            }
+            if (k < 7 && depth < 2) {
+                const uint64_t f = Pure + rng() % 4;
+                if (f == Results) return CallOf(f, { self(self, depth + 1), Loc(rng() % 2 ? LocalA : LocalB) });
+                return rng() % 2 ? CallOf(f, { self(self, depth + 1) }) : CallOf(f, { self(self, depth + 1), self(self, depth + 1) });
+            }
+            if (k == 7 && depth < 2)
+                return Then({ Code().op(OpSwitchValue).raw<uint16_t>(1).i32(0), self(self, depth + 1), self(self, 2), Code().i32(0),
+                              self(self, depth + 1), self(self, depth + 1) });
+            if (k == 8) return Code().intc(static_cast<int32_t>(rng() % 5));
+            return rng() % 2 ? Loc(rng() % 2 ? LocalA : LocalB) : SelfV(rng() % 2 ? SelfX : SelfY);
+        };
+        Code c;
+        std::vector<int32_t> starts, jumps;
+        if (frame) c.op(OpComputedJump).local(Index);
+        for (int i = 0, n = 4 + rng() % 12; i < n; ++i) {
+            starts.push_back(c.at());
+            switch (rng() % 8) {
+            case 0: c = Then({ c, Set(rng() % 2 ? SelfX : SelfY), value(value, 0) }); break;
+            case 1: c = Then({ c, Code().op(OpLetObj).local(rng() % 2 ? LocalA : LocalB), value(value, 0) }); break;
+            case 2: c = Then({ c, CallOf(rng() % 2 ? Impure : Anything, { value(value, 1), value(value, 1) }) }); break;
+            case 3:
+                jumps.push_back(c.at());
+                c = Then({ c, Code().op(OpJumpIfNot).i32(0), value(value, 1) });
+                break;
+            default: {
+                const Code v = value(value, 0);
+                c = Then({ c, Def(temps), v });
+                ready.push_back(temps++);
+            }
+            }
+        }
+        starts.push_back(c.at());
+        for (const int32_t j : jumps) {             // ahead only, so that every script ends
+            const auto later = std::upper_bound(starts.begin(), starts.end(), j);
+            const int32_t to = *(later + rng() % (starts.end() - later));
+            std::memcpy(c.b.data() + j + 1, &to, 4);
+        }
+        c = Then({ c, kEnd });
+        const Script s = Decode(c.b, Format::For(504));
+        if (!s.Sound()) { ++wrong; continue; }
+        Talk names;
+        const Folding f = Fold(s, {}, names);
+        ++scripts;
+        folded += static_cast<int>(f.values.size());
+        kept += temps - static_cast<int>(f.values.size());
+        Machine a(s, nullptr, frame), b(s, &f, frame);
+        a.Run();
+        b.Run();
+        for (const auto& [t, unused] : f.values) { a.vars.erase(t); b.vars.erase(t); }
+        for (auto* m : { &a, &b }) for (auto it = m->vars.begin(); it != m->vars.end();) it = it->second == 0 ? m->vars.erase(it) : std::next(it);
+        if (a.world != b.world || a.vars != b.vars) {
+            if (!wrong++) {
+                std::printf("  the first script that differs:\n");
+                for (int32_t i = 0; i < static_cast<int32_t>(s.statements.size()); ++i) std::printf("    %s\n", Write(s, i, names).text.c_str());
+                std::printf("  folded:\n");
+                for (const int32_t i : f.lines) std::printf("    %s\n", Write(s, i, names, &f).text.c_str());
+            }
+        }
+    }
+    Eq("T.30 scripts that no longer do the same", wrong, 0);
+    Is("T.31 and many temporaries were folded", scripts == 60000 && folded > 30000 && kept > 30000);
+    std::printf("  random scripts: %d, temporaries folded %d, kept %d\n", scripts, folded, kept);
+}
+
 int main() {
+    Folds();
+    SameProgram();
     Constants();
     Versions();
     Expressions();

@@ -649,6 +649,8 @@
     <sys:String x:Key="str.Script.Failed">Could not read the script: {0}</sys:String>
     <sys:String x:Key="str.Script.FilterHint">Filter (space = AND)</sys:String>
     <sys:String x:Key="str.Tip.Script.Filter">Show only the statements that hold every keyword. In an event graph, an event's name shows the statements that event can reach.</sys:String>
+    <sys:String x:Key="str.Script.InlineTemps">Inline temporaries</sys:String>
+    <sys:String x:Key="str.Tip.Script.InlineTemps">Write a compiler temporary (CallFunc_…, K2Node_…, Temp_…) where it is used, instead of on a line of its own. Only one that is set once and read once, and only where the text still means the same. Off: every statement as it is stored.</sys:String>
     <sys:String x:Key="str.Script.ColAt">Offset</sys:String>
     <sys:String x:Key="str.Script.ColText">Statement</sys:String>
     <sys:String x:Key="str.Script.ColEvents">Reached from</sys:String>
@@ -659,6 +661,8 @@
     <sys:String x:Key="str.Script.CountEvents">{0:N0} statement(s), {1:N0} bytes of bytecode, {2:N0} event(s).</sys:String>
     <!-- {0} = what it stopped on and where, in the DLL's words: "unknown byte 0xEE at 0x01F4" -->
     <sys:String x:Key="str.Script.Stopped">Not the whole function: {0}. The statements before that are shown, and nothing after it is guessed.</sys:String>
+    <!-- {0} statements that have no line of their own -->
+    <sys:String x:Key="str.Script.Inlined">{0:N0} of them set a temporary and are written where it is used.</sys:String>
     <sys:String x:Key="str.Script.NoReach">Which statements an event reaches is not known for such a script, so an event's name does not filter it.</sys:String>
     <sys:String x:Key="str.Script.OddJumps">{0:N0} jump(s) lead to no statement, so the bytecode was misread: do not rely on this text.</sys:String>
     <sys:String x:Key="str.Script.Native">A native (C++) function: it has no bytecode. Disassemble in CE opens its machine code.</sys:String>

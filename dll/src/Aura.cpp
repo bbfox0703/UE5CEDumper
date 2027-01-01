@@ -7993,9 +7993,36 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
 
 // --- WalkFunctionScript: a Blueprint function as a list of statements ---
 
+// The functions of a class and of those it derives from, by name; the most derived of a name. Read at the first question.
+class OwnFunctions {
+public:
+    explicit OwnFunctions(uintptr_t cls) : cls_(cls) {}
+    uintptr_t Find(const std::string& name) {
+        constexpr int kMaxSupers = 64;
+        for (int depth = 0; cls_ && depth < kMaxSupers; ++depth) {
+            for (const FunctionInfo& f : Ubel::WalkFunctions(cls_)) byName_.emplace(Key(f.name), f.address);
+            uintptr_t super = 0;
+            Macht::ReadSafe(cls_ + DynOff::USTRUCT_SUPER, super);
+            cls_ = super == cls_ ? 0 : super;
+        }
+        cls_ = 0;
+        const auto it = byName_.find(Key(name));
+        return it == byName_.end() ? 0 : it->second;
+    }
+
+private:
+    static std::string Key(std::string name) {   // a name's case is not part of it
+        for (char& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        return name;
+    }
+    uintptr_t cls_;
+    std::unordered_map<std::string, uintptr_t> byName_;
+};
+
 // What the bytecode points at, by name. One per listing: a name is looked up once.
 class ScriptNames : public Phrase::Names {
 public:
+    explicit ScriptNames(uintptr_t selfClass) : own_(selfClass) {}
     std::string Property(uint64_t addr) override {
         return Once(m_props, addr, [](uintptr_t a) {
             std::string name, type;
@@ -8026,8 +8053,29 @@ public:
         });
     }
     std::string Name(const uint8_t* scriptName) override { return ScriptNameText(scriptName); }
+    uint64_t OnSelf(const std::string& name) override { return own_.Find(name); }
+    Phrase::Callee Describe(uint64_t addr) override {
+        const auto known = m_callees.find(addr);
+        if (known != m_callees.end()) return known->second;
+        Phrase::Callee c;
+        const uintptr_t func = static_cast<uintptr_t>(addr);
+        uint64_t outs = 0, constRefs = 0;
+        if (LooksLikeHeapPtr(func) && Ubel::ReadAssignedArgs(func, outs, constRefs)) {
+            // "Pure" is the engine's promise only for its own code: a Blueprint's pure function can still set a variable,
+            // and a native event can be replaced by one.
+            constexpr uint32_t FUNC_Native = 0x400, FUNC_BlueprintEvent = 0x08000000, FUNC_BlueprintPure = 0x10000000;
+            const uint32_t flags = ReadFunctionFlags(func);
+            c.readsOnly = (flags & (FUNC_Native | FUNC_BlueprintEvent | FUNC_BlueprintPure)) == (FUNC_Native | FUNC_BlueprintPure);
+            c.outs = outs;
+            c.writes = c.readsOnly ? outs : outs | constRefs;
+        }
+        m_callees.emplace(addr, c);
+        return c;
+    }
 
 private:
+    OwnFunctions own_;
+    std::unordered_map<uint64_t, Phrase::Callee> m_callees;
     using Table = std::unordered_map<uint64_t, std::string>;
     Table m_props, m_names, m_objects;
 
@@ -8039,33 +8087,7 @@ private:
     }
 };
 
-// The functions of a class and of those it derives from, by name; the most derived of a name. Read at the first question.
-class OwnFunctions {
-public:
-    explicit OwnFunctions(uintptr_t cls) : cls_(cls) {}
-    uintptr_t Find(const std::string& name) {
-        constexpr int kMaxSupers = 64;
-        for (int depth = 0; cls_ && depth < kMaxSupers; ++depth) {
-            for (const FunctionInfo& f : Ubel::WalkFunctions(cls_)) byName_.emplace(Key(f.name), f.address);
-            uintptr_t super = 0;
-            Macht::ReadSafe(cls_ + DynOff::USTRUCT_SUPER, super);
-            cls_ = super == cls_ ? 0 : super;
-        }
-        cls_ = 0;
-        const auto it = byName_.find(Key(name));
-        return it == byName_.end() ? 0 : it->second;
-    }
-
-private:
-    static std::string Key(std::string name) {   // a name's case is not part of it
-        for (char& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        return name;
-    }
-    uintptr_t cls_;
-    std::unordered_map<std::string, uintptr_t> byName_;
-};
-
-FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32_t maxLines) {
+FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32_t maxLines, bool inlineTemps) {
     FunctionScriptResult out;
     if (!funcAddr) return out;
     std::vector<uint8_t> buf;
@@ -8102,17 +8124,26 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
 
     constexpr size_t kMaxText = 8u << 20;   // of one reply
     size_t text = 0;
-    ScriptNames names;
-    OwnFunctions own(Ubel::GetOuter(funcAddr));
-    for (int32_t i = out.first; i < out.total; ++i) {
+    ScriptNames names(Ubel::GetOuter(funcAddr));
+    Phrase::Folding folding;
+    if (inlineTemps) {
+        std::vector<int32_t> starts;
+        for (const ScriptEntry& e : out.entries) starts.push_back(e.offset);
+        folding = Phrase::Fold(script, starts, names);
+        out.inlined = out.total - static_cast<int32_t>(folding.lines.size());
+        out.total   = static_cast<int32_t>(folding.lines.size());
+    }
+    for (int32_t k = out.first; k < out.total; ++k) {
+        const int32_t i = inlineTemps ? folding.lines[k] : k;
         if (static_cast<int32_t>(out.lines.size()) >= maxLines || text > kMaxText || Tot::Requested()) {
             out.truncated = true;
             break;
         }
         ScriptLine line;
-        line.code = Phrase::Write(script, i, names);
+        line.code = Phrase::Write(script, i, names, inlineTemps ? &folding : nullptr);
+        if (inlineTemps) line.code.at = folding.from[k];
         for (Phrase::Call& c : line.code.calls)
-            if (!c.func && c.onSelf) c.func = own.Find(c.name);
+            if (!c.func && c.onSelf) c.func = names.OnSelf(c.name);
         for (size_t e = 0; e < reached.size(); ++e)
             if (static_cast<size_t>(i) < reached[e].size() && reached[e][i]) line.events.push_back(static_cast<int32_t>(e));
         text += line.code.text.size();

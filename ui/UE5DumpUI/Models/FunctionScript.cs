@@ -16,6 +16,7 @@ public sealed class FunctionScriptCall
 /// <summary>One statement of a Blueprint function.</summary>
 public sealed class FunctionScriptLine
 {
+    /// <summary>The statement's offset, or that of the first statement written into it.</summary>
     public int At { get; init; }
     public string Op { get; init; } = "";
     public string Text { get; init; } = "";
@@ -57,7 +58,12 @@ public sealed class FunctionScriptResult
     /// <summary>Jumps that lead to no statement. Not 0 means that the bytecode was misread.</summary>
     public int OddJumps { get; init; }
 
+    /// <summary>Lines: one a statement, less <see cref="Inlined"/>.</summary>
     public int Total { get; init; }
+
+    /// <summary>Statements without a line: each only filled a temporary, which is written where it is read.</summary>
+    public int Inlined { get; init; }
+
     public int First { get; init; }
     public bool Truncated { get; init; }
     public List<FunctionScriptEntry> Entries { get; init; } = new();

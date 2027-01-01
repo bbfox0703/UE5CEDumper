@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Phrase {
@@ -126,6 +127,13 @@ std::vector<bool> Reached(const Script& s, int32_t entry);
 
 // ── text ─────────────────────────────────────────────────────────────────────
 
+// What a called function can do to the values around the call. What is not known stands at its worst.
+struct Callee {
+    bool     readsOnly = false;    // it changes nothing but its out parameters, and no class can override that
+    uint64_t outs      = 0;        // the arguments that are results only, one bit each (bit 0 is the first)
+    uint64_t writes    = ~0ull;    // the arguments it may assign
+};
+
 // The names of what the bytecode points at. A name that cannot be read is "" and prints as the address.
 struct Names {
     virtual ~Names() = default;
@@ -135,6 +143,8 @@ struct Names {
     virtual std::string Object(uint64_t addr) = 0;         // a constant: "Texture2D'/Game/UI/Icon.Icon'"
     virtual std::string Type(uint64_t addr) = 0;           // a class or a struct: "BP_Hero_C"
     virtual std::string Name(const uint8_t* scriptName) = 0;   // kScriptNameBytes bytes
+    virtual uint64_t    OnSelf(const std::string&) { return 0; }   // the running object's function of that name
+    virtual Callee      Describe(uint64_t) { return {}; }
 };
 
 struct Call {
@@ -156,7 +166,20 @@ struct Line {
 constexpr size_t kMaxStringChars = 400;
 constexpr size_t kMaxLineChars   = 8000;
 
+// ── temporaries written where they are used ──────────────────────────────────
+
+// A script as fewer lines: a temporary of the compiler's (CallFunc_*, K2Node_*, Temp_*) that is filled once and read once
+// is written at the place that reads it. Only where that reads as the same program: the two stand in one straight run of
+// statements, and nothing that is evaluated between them can change the value or be changed by computing it later.
+struct Folding {
+    std::vector<int32_t> lines;     // the statements that stay, as indices into Script::statements
+    std::vector<int32_t> from;      // for each, the offset its line starts at: the first folded one's right before it
+    std::unordered_map<uint64_t, int32_t> values;   // a folded temporary -> the node of the statement that fills it
+};
+// `entries` are the offsets where an event graph's events start. A script that is not Sound() keeps all its lines.
+Folding Fold(const Script& s, const std::vector<int32_t>& entries, Names& names);
+
 // One statement as text, e.g. `self.Health = KismetMathLibrary.Subtract_DoubleDouble(self.Health, Damage)`.
-Line Write(const Script& s, int32_t statement, Names& names);
+Line Write(const Script& s, int32_t statement, Names& names, const Folding* folding = nullptr);
 
 } // namespace Phrase

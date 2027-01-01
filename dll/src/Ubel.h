@@ -561,6 +561,11 @@ bool ResolveFunctionInfo(uintptr_t funcAddr, FunctionInfo& out);
 // or the chain cannot be read.
 bool ReadReturnSlot(uintptr_t funcAddr, int32_t& offset, int32_t& size);
 
+// Which of a function's arguments it may assign, one bit each (bit 0 is the first; the return value is not counted).
+// `outs`: a result only, or a value it changes. `constRefs`: declared const, which a few engine functions (Array_Add) are
+// not true to. False when the chain cannot be read, or has more than the bits hold.
+bool ReadAssignedArgs(uintptr_t funcAddr, uint64_t& outs, uint64_t& constRefs);
+
 // [UE-OVERRIDE-411] How many bytes a ProcessEvent buffer for a function gets -- never fewer than its
 // own parameter chain ends at, whatever ParmsSize the tail read gave (DynOff::ProcessEventBufferBytes says why).
 // The first form uses the chain WalkFunctions read into fi.params; a FunctionInfo without it (ResolveFunctionInfo's)

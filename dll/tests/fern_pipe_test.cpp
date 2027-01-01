@@ -4426,6 +4426,8 @@ static void Links() {
         check("LINK.38 a script as statements", Ok(s) && Str(s, "/method") == "bytecode" && Get(s, "/complete", false) && Get(s, "/total", 0) == 2 && Len(s, "lines") == 2
               && Str(s, "/lines/0/text") == "self.Wear = 1" && Str(s, "/lines/0/op") == "Let" && Get(s, "/lines/0/at", -1) == 0 && !Body(s)["lines"][0].contains("calls")
               && Str(s, "/func_name") == "SetWear" && Str(s, "/owner_class") == Ubel::GetName(cGear) && !Body(s).contains("stop"), Body(s).dump());
+        const json w = c.Ask("walk_function_script", { { "func_addr", Hex(fSet) }, { "inline_temps", true } });
+        check("LINK.41 ...and how many of them stand in another", !Body(s).contains("inlined") && Get(w, "/inlined", -1) == 0 && Get(w, "/total", 0) == 2, Body(w).dump());
         const json h = c.Ask("walk_function_script", { { "func_addr", Hex(fHit) }, { "limit", 1 } });
         check("LINK.39 ...one it does not know to the end, and where that was", Ok(h) && !Get(h, "/complete", true) && Get(h, "/stop_at", -1) > 0 && Str(h, "/stop") != "" && Len(h, "lines") == 0, Body(h).dump());
         check("LINK.40 a native function has none", Str(c.Ask("walk_function_script", { { "func_addr", Hex(fNative) } }), "/method") == "native" && Err(c.Ask("walk_function_script")) == "Missing func_addr");

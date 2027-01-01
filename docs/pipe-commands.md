@@ -1679,8 +1679,9 @@ Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `func_addr` | hex string | yes | UFunction address. |
-| `first` | int | no (0) | Index of the first statement to send. |
-| `limit` | int | no (5000) | Most statements to send (1 to 20000). |
+| `first` | int | no (0) | Index of the first line to send. |
+| `limit` | int | no (5000) | Most lines to send (1 to 20000). |
+| `inline_temps` | bool | no (`false`) | Write a compiler temporary (`CallFunc_*`, `K2Node_*`, `Temp_*`) that is set once and read once at the place that reads it, where the text still means the same. |
 
 **Response**
 
@@ -1693,10 +1694,11 @@ Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
 | `complete` | bool | Decoded to its end. |
 | `stop` / `stop_at` | string / int | Present when not complete: why it stopped and at which offset, e.g. `unknown byte 0xEE at 0x01F4`. The statements before it are sent. |
 | `odd_jumps` | int | Jumps that lead to no statement. Not 0: the bytecode was misread, and the text is not to be relied on. |
-| `total` / `first` / `truncated` | int / int / bool | Statements decoded; the index of `lines[0]`; whether more follow the last line. |
+| `total` / `first` / `truncated` | int / int / bool | How many lines there are: one a statement, less `inlined`; the index of `lines[0]`; whether more follow the last line. |
+| `inlined` | int | Present with `inline_temps`: statements that have no line, because they are written into another. |
 | `entries[].at` / `name` | int / string | An event graph (`ExecuteUbergraph_*`): where each event starts. |
 | `lines` | array | The statements, in the order they are stored. |
-| `lines[].at` / `op` / `text` | int / string / string | Offset, opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
+| `lines[].at` / `op` / `text` | int / string / string | Offset (with `inline_temps`, of the first statement written into the line), opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
 | `lines[].target` | int | Present for a jump or a push: the offset it names. |
 | `lines[].calls[]` | array | Present when it calls: `name`; `func_addr`: the called function. For a call by name on the object itself it is the one of the function's own class or the nearest base; a derived class may override it. Absent for a call by name on another object, where the object decides; `entry` when the first argument is an integer constant (an event's start in the event graph). |
 | `lines[].events` | array of int | Present in an event graph, on a statement that an event reaches: those events, as indices into `entries`. When `complete` is `false`, what reaches a statement is not known, and no line has the key. |

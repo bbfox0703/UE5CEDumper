@@ -307,11 +307,14 @@ internal static class McpTools
                 + "in entries, and each line's events are indices into it. calls[].func_addr opens the called function (a derived "
                 + "class may override it); a virtual call on another object has none.",
                 [("func_addr", McpSchema.Addr("The UFunction's address (addr in read_functions)."), true),
-                 ("first", McpSchema.Int("Index of the first statement returned.", 0, 10_000_000, 0), false),
-                 ("limit", McpSchema.Int("Most statements returned.", 1, 5000, 400), false)],
+                 ("inline_temps", McpSchema.Bool("Write a compiler temporary that is set once and read once where it is "
+                    + "read, when the text still means the same. false: every statement as it is stored.", true), false),
+                 ("first", McpSchema.Int("Index of the first line returned.", 0, 10_000_000, 0), false),
+                 ("limit", McpSchema.Int("Most lines returned.", 1, 5000, 400), false)],
                 "walk_function_script", (a, r) =>
                 {
                     r["func_addr"] = a.Addr("func_addr");
+                    r["inline_temps"] = a.Bool("inline_temps", true);
                     r["first"] = a.Int("first", 0, 0, 10_000_000);
                     r["limit"] = a.Int("limit", 400, 1, 5000);
                 }, HeavySeconds),

@@ -18,6 +18,7 @@ public class FunctionScriptDialogTests
     public class Scripts : DispatchProxy
     {
         public List<(string Addr, int First)> Asked { get; } = new();
+        public List<bool> Inlined { get; } = new();
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
@@ -26,6 +27,7 @@ public class FunctionScriptDialogTests
             if (method.Name != nameof(IDumpService.WalkFunctionScriptAsync)) throw new NotSupportedException(method.Name);
             var (addr, first) = ((string)args![0]!, (int)args[1]!);
             Asked.Add((addr, first));
+            Inlined.Add((bool)args[3]!);
             return Task.FromResult(addr switch
             {
                 "0xA" => Script("Open", first, 100, [],
@@ -102,6 +104,7 @@ public class FunctionScriptDialogTests
             Dispatcher.UIThread.RunJobs();
         }
 
+        public CheckBox InlineTemps => Only<CheckBox>();
         public void Close() => _w.Close();
     }
 
@@ -152,6 +155,25 @@ public class FunctionScriptDialogTests
         d.Click("str.Script.Jump");
         Assert.Equal("self.Field199 = 199", d.Selected?.Text);
         Assert.Contains("self.Field199 = 199", d.InView());
+        d.Close();
+    });
+
+    [Fact]
+    public Task The_temporaries_switch_reads_again_keeps_the_place_and_is_remembered() => Headless.Run(() =>
+    {
+        var d = new Driver("0xA");
+        d.Select(2);
+        Assert.Equal([true], d.Dump.Inlined);
+        d.InlineTemps.IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal([true, false], d.Dump.Inlined);
+        Assert.Equal("self.Knock()", d.Selected?.Text);
+        d.Close();
+
+        d = new Driver("0xB");
+        Assert.Equal([false, false], d.Dump.Inlined);   // both pages
+        d.InlineTemps.IsChecked = true;                 // as the other tests expect it
+        Dispatcher.UIThread.RunJobs();
         d.Close();
     });
 

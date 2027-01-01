@@ -97,8 +97,9 @@ public static class FunctionScriptListing
             default: return (Res.Get("str.Script.Unknown"), true);
         }
         string text = script.Entries.Count > 0
-            ? Res.Format("str.Script.CountEvents", script.Total, script.ScriptBytes, script.Entries.Count)
-            : Res.Format("str.Script.Count", script.Total, script.ScriptBytes);
+            ? Res.Format("str.Script.CountEvents", script.Total + script.Inlined, script.ScriptBytes, script.Entries.Count)
+            : Res.Format("str.Script.Count", script.Total + script.Inlined, script.ScriptBytes);
+        if (script.Inlined > 0) text += " " + Res.Format("str.Script.Inlined", script.Inlined);
         if (script.OddJumps > 0) text += " " + Res.Format("str.Script.OddJumps", script.OddJumps);
         if (!script.Complete)
         {

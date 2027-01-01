@@ -36,9 +36,13 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
     private readonly Stack<Place> _back = new();
     private readonly KeywordSearchMemory _filterMemory;
 
+    /// <summary>How the next dialog opens: as this one was left.</summary>
+    private static bool s_inlineTemps = true;
+
     private readonly TextBlock _title;
     private readonly TextBlock _status;
     private readonly AutoCompleteBox _filter;
+    private readonly CheckBox _inlineTemps;
     private readonly DataGrid _grid;
     private readonly DataGridColumn _eventsColumn;
     private readonly TextBox _detail;
@@ -89,7 +93,7 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
 
         var top = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,300"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,Auto,8,300"),
             Margin = new Thickness(0, 0, 0, 8),
         };
         _btnBack = MakeButton("str.Script.Back", "str.Tip.Script.Back", (_, _) => GoBack());
@@ -111,9 +115,22 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
             ShowRows(Selected);
             _filterMemory.Schedule(_filter.Text);
         };
+        _inlineTemps = new CheckBox
+        {
+            Content = Res.Get("str.Script.InlineTemps"), IsChecked = s_inlineTemps, Foreground = Brush("#D4D4D4"),
+            FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(_inlineTemps, Res.Get("str.Tip.Script.InlineTemps"));
+        _inlineTemps.IsCheckedChanged += async (_, _) =>
+        {
+            s_inlineTemps = _inlineTemps.IsChecked == true;
+            _here = _here with { At = Selected?.At };
+            await LoadAsync();
+        };
         Grid.SetColumn(_title, 2);
-        Grid.SetColumn(_filter, 4);
-        top.Children.AddRange(new Control[] { _btnBack, _title, _filter });
+        Grid.SetColumn(_inlineTemps, 4);
+        Grid.SetColumn(_filter, 6);
+        top.Children.AddRange(new Control[] { _btnBack, _title, _inlineTemps, _filter });
         DockPanel.SetDock(top, Dock.Top);
         root.Children.Add(top);
 
@@ -217,7 +234,7 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
         SyncSelection();
         try
         {
-            var script = await ReadAllAsync(place.Address, _closed.Token);
+            var script = await ReadAllAsync(place.Address, _inlineTemps.IsChecked == true, _closed.Token);
             if (load != _load) return;
             if (script.FuncName.Length > 0)
             {
@@ -241,12 +258,12 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
 
     /// <summary>Every page of the listing as one result. The statements of a large event graph do not come in one
     /// reply.</summary>
-    private async Task<FunctionScriptResult> ReadAllAsync(string address, CancellationToken ct)
+    private async Task<FunctionScriptResult> ReadAllAsync(string address, bool inlineTemps, CancellationToken ct)
     {
-        var script = await _dump.WalkFunctionScriptAsync(address, 0, PageSize, ct);
+        var script = await _dump.WalkFunctionScriptAsync(address, 0, PageSize, inlineTemps, ct);
         for (var page = script; page.Truncated && page.Lines.Count > 0;)
         {
-            page = await _dump.WalkFunctionScriptAsync(address, script.Lines.Count, PageSize, ct);
+            page = await _dump.WalkFunctionScriptAsync(address, script.Lines.Count, PageSize, inlineTemps, ct);
             script.Lines.AddRange(page.Lines);
         }
         return script;

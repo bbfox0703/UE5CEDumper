@@ -213,6 +213,78 @@ static void OnSelf(const std::string& on) {
           Aura::WalkFunctionScript(g.bare, 0, 9).lines[1].code.calls[0].func == 0);
 }
 
+static void Flag(uintptr_t prop, uint64_t flags) {
+    Put<uint64_t>(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_FLAGS : DynOff::UPROPERTY_FLAGS), flags);
+}
+// A function's parameters, and then its locals.
+static void Params(uintptr_t func, const std::vector<std::pair<uintptr_t, uint64_t>>& list) {
+    uintptr_t at = func + (DynOff::bUseFProperty ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN);
+    for (const auto& [p, flags] : list) {
+        Flag(p, flags);
+        Put(at, p);
+        at = p + (DynOff::bUseFProperty ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT);
+    }
+}
+
+// What a call may assign, and whether it changes anything, decide what can be written into what.
+static void Inlined(const std::string& on) {
+    blk("temporaries where they are read");
+    constexpr uint64_t kParm = 0x80, kOut = 0x100, kReturn = 0x400, kConst = 0x2;
+    constexpr uint32_t kPure = 0x10000000, kEvent = 0x08000000;
+    const auto prop = [](const char* name) { return Prop("FloatProperty", name, 0, 4); };
+    const auto func = [&](const char* name, uint32_t flags, const std::vector<std::pair<uintptr_t, uint64_t>>& params) {
+        const uintptr_t f = Func(name, g.library, flags);
+        Params(f, params);
+        return f;
+    };
+    const uintptr_t get = func("Get", kNative | kPure, { { prop("In"), kParm }, { prop("Ret"), kParm | kOut | kReturn }, { prop("Local"), kOut } });
+    const uintptr_t scripted = func("Scripted", kPure, {}), event = func("Event", kNative | kPure | kEvent, {});
+    const uintptr_t split = func("Split", kNative | kPure, { { prop("Ret"), kParm | kOut | kReturn }, { prop("V"), kParm | kOut | kConst }, { prop("X"), kParm | kOut } });
+    const uintptr_t print = func("Print", kNative, { { prop("Text"), kParm | kOut | kConst }, { prop("N"), kParm } });
+    uint64_t outs = 9, refs = 9;
+    check("INL.01 a result, a const reference and a return value" + on, Ubel::ReadAssignedArgs(split, outs, refs) && outs == 2 && refs == 1);
+    check("INL.02 locals are not arguments" + on, Ubel::ReadAssignedArgs(get, outs, refs) && outs == 0 && refs == 0);
+    check("INL.03 a chain that does not read" + on, !Ubel::ReadAssignedArgs(0, outs, refs));
+
+    const uintptr_t t = prop("CallFunc_Get_ReturnValue"), mine = prop("Mine");
+    const auto text = [&](const Code& c) {
+        Body(g.bare, c);
+        const auto r = Aura::WalkFunctionScript(g.bare, 0, 50, true);
+        return Say(r).substr(0, Say(r).find("\nreturn")) + " (" + std::to_string(r.inlined) + ")";
+    };
+    // T = f(); print(self.Health, T): a value in front of the call that reads the world.
+    const auto across = [&](uintptr_t f) {
+        return text(Code().op(OpLet).ptr(t).local(t).op(OpCallMath).ptr(f).op(OpEndFunctionParms)
+                          .op(OpCallMath).ptr(print).self(g.health).local(t).op(OpEndFunctionParms).done());
+    };
+    Same("INL.04 the engine's pure function" + on, across(get), "bytecode 3\nKismetMathLibrary.Print(self.Health, KismetMathLibrary.Get()) (1)");
+    Same("INL.05 a Blueprint's pure function can change things" + on, across(scripted),
+         "bytecode 4\nCallFunc_Get_ReturnValue = KismetMathLibrary.Scripted()\nKismetMathLibrary.Print(self.Health, CallFunc_Get_ReturnValue) (0)");
+    Same("INL.06 so can what replaces an event" + on, across(event),
+         "bytecode 4\nCallFunc_Get_ReturnValue = KismetMathLibrary.Event()\nKismetMathLibrary.Print(self.Health, CallFunc_Get_ReturnValue) (0)");
+    Same("INL.07 a constant reference takes a value" + on,
+         text(Code().op(OpLet).ptr(t).local(t).fl(1).op(OpCallMath).ptr(print).local(t).op(OpEndFunctionParms).done()),
+         "bytecode 3\nKismetMathLibrary.Print(1.0) (1)");
+    Same("INL.08 a result does not" + on,
+         text(Code().op(OpLet).ptr(t).local(t).fl(1).op(OpCallMath).ptr(split).local(mine).local(t).op(OpEndFunctionParms).done()),
+         "bytecode 4\nCallFunc_Get_ReturnValue = 1.0\nKismetMathLibrary.Split(Mine, CallFunc_Get_ReturnValue) (0)");
+
+    const auto raw = Aura::WalkFunctionScript(g.bare, 0, 50);
+    check("INL.09 not asked for" + on, raw.inlined == -1 && raw.total == 4);
+    // Two lines, the second of which starts where the temporary was filled, a page each.
+    Code c;
+    c.op(OpLet).ptr(g.health).self(g.health).fl(3);
+    const int32_t from = c.at();
+    c.op(OpLet).ptr(t).local(t).fl(2).op(OpLet).ptr(g.mana).self(g.mana).local(t);
+    Body(g.bare, c.done());
+    const auto page = Aura::WalkFunctionScript(g.bare, 1, 1, true);
+    check("INL.10 a page, and where its line starts" + on, page.total == 4 && page.inlined == 1 && page.truncated && page.lines.size() == 1
+              && page.lines[0].code.text == "self.Mana = 2.0" && page.lines[0].code.at == from, Say(page));
+    // An event's own statements stay its own.
+    const auto graph = Aura::WalkFunctionScript(g.graph, 0, 100, true);
+    check("INL.11 an event graph" + on, graph.inlined == 0 && graph.total == 12 && graph.entries.size() == 3);
+}
+
 static void Without(const std::string& on) {
     blk("a function with no bytecode says why");
     check("SCR.10 no body" + on, Aura::WalkFunctionScript(g.bare, 0, 9).method == "blueprint_no_script");
@@ -288,7 +360,7 @@ int main() {
     BuildWorld();
     for (const bool fprop : { true, false }) {
         const std::string on = fprop ? "" : " [U]";
-        for (void (*run)(const std::string&) : { Listing, ByName, OnSelf, Without, Properties, Xrefs }) {
+        for (void (*run)(const std::string&) : { Listing, ByName, OnSelf, Inlined, Without, Properties, Xrefs }) {
             Build(fprop);
             run(on);
         }

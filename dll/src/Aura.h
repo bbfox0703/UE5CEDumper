@@ -1751,15 +1751,16 @@ struct FunctionScriptResult {
     std::string stop;
     int32_t     stopAt   = -1;     // the offset it stopped at
     int32_t     oddJumps = 0;      // jumps that lead to no statement: the text is then not to be relied on
-    int32_t     total    = 0;      // statements
+    int32_t     total    = 0;      // lines: one a statement, or fewer with `inlined`
+    int32_t     inlined  = -1;     // statements that have no line: each only filled a temporary, which stands where it is read
     int32_t     first    = 0;      // the index of lines[0]
     bool        truncated = false; // statements follow the last line
     std::vector<ScriptEntry> entries;   // an event graph's events
     std::vector<ScriptLine>  lines;
 };
 
-// Blueprint/script functions only. `first` and `maxLines` page a long one.
-FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32_t maxLines);
+// Blueprint/script functions only. `first` and `maxLines` page a long one. inlineTemps: Phrase::Fold's lines.
+FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32_t maxLines, bool inlineTemps = false);
 
 // [DENKEN-WRITE-SITES] Path 2's mapping of Denken's [this+off] accesses onto the owning class's properties: one row per
 // property at an access's offset, or per value of a fixed array (`Stats[2]`), sorted high-confidence first, then writers, frequency, name. Pure, so a test target
