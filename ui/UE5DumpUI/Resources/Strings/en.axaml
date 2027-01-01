@@ -1088,6 +1088,8 @@
     <sys:String x:Key="str.Export.SymbolsX64dbg">Symbols (x64dbg .dd64)</sys:String>
     <sys:String x:Key="str.Export.SymbolsGhidra">Symbols (Ghidra .txt)</sys:String>
     <sys:String x:Key="str.Export.SymbolsIda">Symbols (IDA .idc)</sys:String>
+    <sys:String x:Key="str.Tip.Export.SymbolsX64dbg">A label for every loaded object, as an x64dbg database. Objects live on the heap, so the labels are right for this run of the game only: in x64dbg, attach to the running game, then File → Database → Import database.</sys:String>
+    <sys:String x:Key="str.Tip.Export.SymbolsGhidra">A name for every loaded object, one per line, for Ghidra's own ImportSymbolsScript.py (Window → Script Manager). Objects live on the heap, so the addresses are right for this run of the game only: use it on a live Ghidra debugger session or a memory dump of the same run.</sys:String>
     <sys:String x:Key="str.Export.SdkHeader">SDK Header (.h)</sys:String>
     <sys:String x:Key="str.Export.Usmap">USMAP (.usmap)</sys:String>
     <sys:String x:Key="str.Export.DumpAll">Dump All Metadata (.jsonl)</sys:String>
@@ -2315,7 +2317,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.Tip.Pointers.CopyScan">Copy AOB scan hit address to clipboard</sys:String>
     <sys:String x:Key="str.Tip.Pointers.ExtraScan">Run aggressive fallback scan for missing pointers, or for a GObjects that reads no objects</sys:String>
     <sys:String x:Key="str.Tip.Pointers.TestExtraScan">Simulate scan progress UI (dev testing only)</sys:String>
-    <sys:String x:Key="str.Tip.Pointers.ClearGameCache">Remove cached scan hints for the current game (next scan will try all patterns)</sys:String>
+    <sys:String x:Key="str.Tip.Pointers.ClearGameCache">Remove cached scan hints for the current game (next scan will try all patterns). Your UE version override and invoke timeout for it are kept.</sys:String>
     <sys:String x:Key="str.Tip.Pointers.ResetAllCache">Rename the entire cache file with a numbered backup (.001-.010) and start fresh</sys:String>
 
     <!-- Tooltips: Proxy Deploy -->

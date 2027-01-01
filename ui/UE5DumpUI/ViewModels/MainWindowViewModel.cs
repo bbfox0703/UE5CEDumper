@@ -3306,21 +3306,21 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task ExportSymbolsX64dbgAsync()
     {
         await ExportSymbolsAsync("x64dbg Database (*.dd64)", ".dd64",
-            (symbols, moduleName) => SymbolExportService.GenerateX64dbgDatabase(symbols, moduleName));
+            SymbolExportService.GenerateX64dbgDatabase);
     }
 
     [RelayCommand]
     private async Task ExportSymbolsGhidraAsync()
     {
         await ExportSymbolsAsync("Ghidra Symbols (*.txt)", ".txt",
-            (symbols, _) => SymbolExportService.GenerateGhidraSymbols(symbols));
+            SymbolExportService.GenerateGhidraSymbols);
     }
 
     [RelayCommand]
     private async Task ExportSymbolsIdaAsync()
     {
         await ExportSymbolsAsync("IDA Script (*.idc)", ".idc",
-            (symbols, _) => SymbolExportService.GenerateIdaScript(symbols));
+            SymbolExportService.GenerateIdaScript);
     }
 
     /// <summary>
@@ -3979,7 +3979,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task ExportSymbolsAsync(
         string filterName, string filterExtension,
-        Func<IReadOnlyList<SymbolEntry>, string, string> generator)
+        Func<IReadOnlyList<SymbolEntry>, string> generator)
     {
         if (_engineState == null) return;
 
@@ -3999,11 +3999,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             StatusText = "Collecting symbols...";
 
-            var symbols = await SymbolExportService.CollectSymbolsAsync(
-                _dump, moduleName, _engineState.ModuleBase, progress);
+            var symbols = await SymbolExportService.CollectSymbolsAsync(_dump, progress);
 
             progress.Report("Writing file...");
-            var content = generator(symbols, moduleName);
+            var content = generator(symbols);
             await ExportFile.WriteTextAsync(filePath, content);
 
             progress.Complete($"Exported {symbols.Count} symbols");

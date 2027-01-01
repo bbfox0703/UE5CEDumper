@@ -11,7 +11,6 @@ public class SymbolExportServiceTests
         new SymbolEntry
         {
             Address = "0x7FF612345678",
-            ModuleRelative = "0x1A2B3C0",
             Name = "GObjects",
             ClassName = "FUObjectArray",
             Category = "Object",
@@ -19,7 +18,6 @@ public class SymbolExportServiceTests
         new SymbolEntry
         {
             Address = "0x7FF612340000",
-            ModuleRelative = "0x1A27348",
             Name = "AActor",
             ClassName = "Class",
             Category = "Class",
@@ -27,7 +25,6 @@ public class SymbolExportServiceTests
         new SymbolEntry
         {
             Address = "0x7FF612350000",
-            ModuleRelative = "0x1A37348",
             Name = "EGameMode",
             ClassName = "Enum",
             Category = "Enum",
@@ -35,7 +32,6 @@ public class SymbolExportServiceTests
         new SymbolEntry
         {
             Address = "0x7FF612360000",
-            ModuleRelative = "0x1A47348",
             Name = "BeginPlay",
             ClassName = "Function",
             Category = "Function",
@@ -48,7 +44,7 @@ public class SymbolExportServiceTests
     public void GenerateX64dbg_EmitsLabelsJson()
     {
         var symbols = CreateTestSymbols();
-        var json = SymbolExportService.GenerateX64dbgDatabase(symbols, "game.exe");
+        var json = SymbolExportService.GenerateX64dbgDatabase(symbols);
 
         Assert.Contains("\"labels\"", json);
         Assert.Contains("\"text\": \"GObjects\"", json);
@@ -62,7 +58,7 @@ public class SymbolExportServiceTests
         // Every symbol is a UObject, which lives on the heap: x64dbg keeps a label outside every module under an empty
         // module name and the absolute address, and reads a hex value only with its "0x". [SYMEXPORT-X64DBG-HEAP]
         var symbols = CreateTestSymbols();
-        var json = SymbolExportService.GenerateX64dbgDatabase(symbols, "game.exe");
+        var json = SymbolExportService.GenerateX64dbgDatabase(symbols);
 
         var labels = System.Text.Json.Nodes.JsonNode.Parse(json)!["labels"]!.AsArray();
         Assert.Equal(symbols.Select(s => s.Address), labels.Select(l => (string?)l!["address"]));
@@ -76,7 +72,7 @@ public class SymbolExportServiceTests
     public void GenerateX64dbg_EmitsCommentsForNonGenericObjects()
     {
         var symbols = CreateTestSymbols();
-        var json = SymbolExportService.GenerateX64dbgDatabase(symbols, "game.exe");
+        var json = SymbolExportService.GenerateX64dbgDatabase(symbols);
 
         Assert.Contains("\"comments\"", json);
         // Class/Enum/Function should have comments
@@ -90,7 +86,7 @@ public class SymbolExportServiceTests
     [Fact]
     public void GenerateX64dbg_EmptyList_EmitsEmptyLabels()
     {
-        var json = SymbolExportService.GenerateX64dbgDatabase([], "game.exe");
+        var json = SymbolExportService.GenerateX64dbgDatabase([]);
 
         Assert.Contains("\"labels\"", json);
         Assert.Contains("\"comments\"", json);
@@ -168,7 +164,6 @@ public class SymbolExportServiceTests
             new()
             {
                 Address = "0x100",
-                ModuleRelative = "0x100",
                 Name = "Name_With\"Quotes",
                 ClassName = "",
                 Category = "Object",
