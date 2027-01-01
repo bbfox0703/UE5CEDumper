@@ -4882,7 +4882,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             else
             {
                 StatusText = dataTableGone
-                    ? $"Bookmark {slot.DisplayNumber}: the DataTable at its saved address is gone or has changed — re-create it"
+                    ? $"Bookmark {slot.DisplayNumber}: its DataTable or row was not found: the game has not opened it yet, or it changed — try later, or re-create it"
                     : $"Bookmark {slot.DisplayNumber} stale (game may have restarted) — re-create it";
             }
             var topName = slot.SavedTopRow?.Name ?? "-";
@@ -4911,9 +4911,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     ///
     /// Returns a fresh breadcrumb list (new immutable <see cref="BreadcrumbItem"/>s with
     /// live addresses + re-attached container fields) on full success, or <c>null</c> when
-    /// the spine can't be re-anchored: a non-GWorld/GameEngine root, a hop whose field no
-    /// longer matches by name+offset, a null pointer, or a DataTable view (un-persisted
-    /// walk state). On null the caller keeps the saved addresses — still valid within the
+    /// the spine can't be re-anchored: a root that is neither GWorld / GameEngine nor a
+    /// DataTable found by its name, a hop whose field no longer matches by name+offset, or a
+    /// null pointer. An in-session bookmark on a DataTable also gives null: it still holds its
+    /// rows. On null the caller keeps the saved addresses — still valid within the
     /// same game process, honestly reported as stale otherwise.
     ///
     /// Side effect: on success <see cref="_cachedWorld"/> is refreshed to the live world
@@ -4923,10 +4924,11 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         IReadOnlyList<BreadcrumbItem> saved)
     {
         if (saved.Count == 0) return null;
+        if (saved.Any(c => c.IsDataTableView && c.DataTableData != null)) return null;
         var root = saved[0];
 
-        // Resolve the root anchor fresh. Only GWorld / GameEngine roots have a stable live
-        // anchor; an address-rooted ("Custom") bookmark has nothing to re-walk from.
+        // Resolve the root anchor fresh. GWorld / GameEngine roots have a stable live anchor, and a DataTable opened by
+        // its address is a named asset; any other address-rooted ("Custom") bookmark has nothing to re-walk from.
         string curAddr;
         WorldWalkResult? freshWorld = null;
         try
@@ -4942,6 +4944,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 var engine = await _dump.ResolveGameEngineAsync();
                 if (engine is not { Found: true } || string.IsNullOrEmpty(engine.Address)) return null;
                 curAddr = engine.Address;
+            }
+            else if (saved.Count > 1 && saved[1].IsDataTableView)
+            {
+                var table = await FindBookmarkedDataTableAsync(root);
+                if (table == null) return null;
+                curAddr = table;
             }
             else
             {
@@ -4964,19 +4972,39 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         string? curClassAddr = null;
         LiveFieldValue? pendingContainer = null;
         BreadcrumbItem? pendingContainerCrumb = null;
+        DataTableWalkResult? pendingTable = null;
 
         for (int i = 1; i < saved.Count; i++)
         {
             var c = saved[i];
 
-            // DataTable row views carry un-persisted walk state (DataTableData) — can't
-            // re-resolve; bail so the caller falls back to the saved addresses, where the load
-            // path re-walks the rows behind two guards. [W4-BOOKMARK-DT]
-            if (c.IsDataTableView) return null;
-
             try
             {
-                if (c.IsContainerView)
+                if (c.IsDataTableView)
+                {
+                    // [BOOKMARK-DT-RESTART-2027-01-01] The row view shares the table's address. Its rows are read again,
+                    // and the table must still be one of the row struct the saved label names.
+                    var dt = await ReadDataTableRowsAsync(curAddr);
+                    if (!c.Label.Contains($" x {dt.RowStructName}]", StringComparison.Ordinal)) return null;
+                    rebuilt.Add(WithDataTableRows(
+                        CloneCrumbWithAddress(c, curAddr, c.ClassAddr, null, (c.FieldName, DataTableViewLabel(dt), dt.RowMapOffset)), dt));
+                    pendingTable = dt;
+                }
+                else if (pendingTable != null)
+                {
+                    // A row is known by its name: its slot moves when the table changes.
+                    int nameAt = c.FieldName.IndexOf("] ", StringComparison.Ordinal);
+                    if (nameAt < 0) return null;
+                    var row = pendingTable.Rows.FirstOrDefault(r => r.RowName == c.FieldName[(nameAt + 2)..]);
+                    if (row == null || string.IsNullOrEmpty(row.DataAddr)) return null;
+                    curAddr = row.DataAddr;
+                    curClassAddr = pendingTable.RowStructAddr;
+                    string name = $"[{row.SparseIndex}] {row.RowName}";
+                    rebuilt.Add(CloneCrumbWithAddress(c, curAddr, curClassAddr, null,
+                        (name, name, row.SparseIndex * pendingTable.Stride + pendingTable.FNameSize)));
+                    pendingTable = null;
+                }
+                else if (c.IsContainerView)
                 {
                     // Container-view crumb shares the parent object's address; re-find the
                     // container field by name+offset and re-attach it (fresh elements).
@@ -5087,6 +5115,21 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         _cachedWorld = freshWorld;   // refreshed live world (null for an engine root)
         _log.Info($"Bookmark re-resolved spine from live {root.FieldName}: {rebuilt.Count} crumb(s)");
         return rebuilt;
+    }
+
+    /// <summary>[BOOKMARK-DT-RESTART-2027-01-01] The live address of the DataTable a bookmark was rooted at, by its class
+    /// and name; null when it is not loaded. Two tables can share a name: the one at the saved address is the bookmark's,
+    /// and without one there nothing tells them apart, so none is taken.</summary>
+    private async Task<string?> FindBookmarkedDataTableAsync(BreadcrumbItem table)
+    {
+        if (string.IsNullOrEmpty(table.Label)) return null;
+        string className = string.IsNullOrEmpty(table.TargetClassName) ? "DataTable" : table.TargetClassName;
+        var found = await _dump.FindInstancesAsync(className, exactMatch: true, nameFilter: table.Label);
+        if (found.Aborted || found.Truncated) return null;   // another of the name may lie past what was read
+        var named = found.Instances.Where(t => t.Name == table.Label).ToList();
+        ulong saved = ParseHexAddr(table.Address);
+        var pick = named.FirstOrDefault(t => ParseHexAddr(t.Address) == saved) ?? (named.Count == 1 ? named[0] : null);
+        return pick?.Address;
     }
 
     /// <summary>Walk a UObject / struct for spine re-resolution. Uses the user's current
