@@ -1888,6 +1888,81 @@ public class CsxExportServiceTests
         Assert.DoesNotContain("Vartype=\"Array of byte\"", csx);
     }
 
+    // [CSX-STRUCT-ARRAY-NESTED-2027-01-01] The element's own member list (StructFields) is one level deep: a struct in it
+    // has no members and a container no elements. The shared resolver has walked the element, so its walk is what is shown.
+    private List<LiveFieldValue> Stages(string data = "0x5000")
+    {
+        foreach (var (at, map) in new[] { ("0x5000", "0x7000"), ("0x5040", "0x8000") })
+            _dump.RegisterStruct(at, new InstanceWalkResult
+            {
+                Fields =
+                [
+                    new() { Name = "Id", TypeName = "IntProperty", Offset = 0, Size = 4 },
+                    new() { Name = "Spot", TypeName = "StructProperty", Offset = 8, Size = 12, StructTypeName = "Vector",
+                            StructClassAddr = "0xVECTOR", StructDataAddr = at == "0x5000" ? "0x5008" : "0x5048" },
+                    new() { Name = "bOpen", TypeName = "BoolProperty", Offset = 0x14, Size = 1, BoolBitIndex = 2, BoolFieldMask = 4 },
+                    new() { Name = "Scores", TypeName = "MapProperty", Offset = 0x18, Size = 8, MapCount = 1,
+                            MapKeyType = "NameProperty", MapValueType = "IntProperty", MapKeySize = 8, MapValueSize = 4, MapValueOffset = 8,
+                            MapDataAddr = map, MapElements = [new() { Index = 0, Key = "Best", Value = "9" }] },
+                ],
+            });
+        foreach (var at in new[] { "0x5008", "0x5048" })
+            _dump.RegisterStruct(at, new InstanceWalkResult
+            {
+                Fields = [new() { Name = "X", TypeName = "FloatProperty", Offset = 0, Size = 4 },
+                          new() { Name = "Y", TypeName = "FloatProperty", Offset = 4, Size = 4 }],
+            });
+        List<StructSubFieldValue> shallow() =>
+        [
+            new() { Name = "Id", TypeName = "IntProperty", Offset = 0, Size = 4 },
+            new() { Name = "Spot", TypeName = "StructProperty", Offset = 8, Size = 12 },
+            new() { Name = "bOpen", TypeName = "BoolProperty", Offset = 0x14, Size = 1 },
+            new() { Name = "Scores", TypeName = "MapProperty", Offset = 0x18, Size = 8 },
+        ];
+        return
+        [
+            new() { Name = "Stages", TypeName = "ArrayProperty", Offset = 0x40, Size = 16, ArrayCount = 2,
+                    ArrayInnerType = "StructProperty", ArrayElemSize = 0x40, ArrayStructType = "FStage",
+                    ArrayStructClassAddr = "0xSTAGE", ArrayDataAddr = data,
+                    ArrayElements = [new() { Index = 0, StructFields = shallow() }, new() { Index = 1, StructFields = shallow() }] },
+        ];
+    }
+
+    [Fact]
+    public async Task GenerateCsx_StructArray_OpensTheStructsAndMapsInsideAnElement()
+    {
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", Stages(), drilldownDepth: 2, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("<Element Offset=\"0\" Vartype=\"4 Bytes\" Bytesize=\"4\" OffsetHex=\"00000000\" Description=\"[0] / Id\"", csx);
+        Assert.Contains("OffsetHex=\"0000004C\" Description=\"[1] / Spot / Y\"", csx);   // 0x40 + 8 + 4
+        Assert.Contains("Description=\"[1] / bOpen (bit 2, mask 0x04)\"", csx);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(csx, "<Structure Name=\"Scores\"").Count);
+        Assert.Contains("OffsetHex=\"00000008\" Description=\"[0] Best\"", csx);
+        Assert.DoesNotContain("Array of byte", csx);   // the struct is no raw block any more
+        var doc = System.Xml.Linq.XDocument.Parse(csx);
+        Assert.NotNull(doc.Root);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_StructArray_AMapInsideAnElementCostsItsOwnLevel()
+    {
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", Stages(), drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"[1] / Spot / X\"", csx);          // a struct costs none
+        Assert.Contains("Description=\"[0] / Scores\"", csx);
+        Assert.DoesNotContain("<Structure Name=\"Scores\"", csx);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_StructArray_AnElementThatWasNotWalkedKeepsItsOwnMembers()
+    {
+        var fields = Stages("0x9000");   // nothing there answers
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", fields, drilldownDepth: 2, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"[0] / Id\"", csx);
+        Assert.Contains("OffsetHex=\"00000048\" Description=\"[1] / Spot\"", csx);
+    }
+
     [Fact]
     public async Task GenerateCsx_SetProperty_StructElem_DrilldownOne_FlattensElementFields()
     {
