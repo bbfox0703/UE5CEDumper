@@ -876,6 +876,7 @@ struct FxCall {
     bool opHeld = false;           // [LOCK.01] no other thread could take s_opMutex during the call (probe on only)
     FxKind kind = FxKind::Other;
     int32_t rc = 0;                // what the engine answered
+    bool drop = false;             // asked never to run once its wait is over (UE5_CallProcessEventOrDrop)
 };
 
 // ══ the fake engine's state: everything below is guarded by g_engMu ═════════════════════════════════════════════════
@@ -1153,8 +1154,9 @@ static void FxRun(const FxFnSpec& s, uintptr_t instance, uint8_t* buf, uint32_t 
 // The engine. The hook runs after the call is recorded and outside g_engMu, on the calling thread -- which holds
 // s_opMutex, so a hook may block (the caller stays blocked with the lock) but may call no Wirbel export other than
 // GetCurrentMapName.
-extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc, uintptr_t params, uint32_t size) {
+static int32_t FxProcessEvent(uintptr_t instance, uintptr_t ufunc, uintptr_t params, uint32_t size, bool drop) {
     FxCall c;
+    c.drop = drop;
     c.seq = FxStamp();
     c.t = std::chrono::steady_clock::now();
     c.instance = instance;
@@ -1188,6 +1190,12 @@ extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc, u
     }
     if (hook) hook(spec.kind, instance, nth);
     return rc;
+}
+extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc, uintptr_t params, uint32_t size) {
+    return FxProcessEvent(instance, ufunc, params, size, false);
+}
+extern "C" int32_t UE5_CallProcessEventOrDrop(uintptr_t instance, uintptr_t ufunc, uintptr_t params, uint32_t size) {
+    return FxProcessEvent(instance, ufunc, params, size, true);
 }
 
 // ══ the fixture: function blobs (each registers what the fake engine reads and writes in it) ══════════════════════
@@ -2876,6 +2884,12 @@ static bool FxZeroOutside(const FxCall& c, std::initializer_list<std::pair<size_
 static std::string FxCallStr(const FxCall& c) {
     return FxFmt("%s %s.%s/%u rc=%d", FxKindName(c.kind), FxNameOf(c.instance).c_str(), FxNameOf(c.ufunc).c_str(),
                  c.size, c.rc);
+}
+// One digit per recorded call: 1 = it may not run once its wait is over.
+static std::string FxDropped() {
+    std::string s;
+    for (const FxCall& c : FxCalls()) s += c.drop ? '1' : '0';
+    return s;
 }
 static std::string FxCallsStr(const std::vector<FxCall>& calls) {
     std::string out = FxFmt("%zu call(s):", calls.size());
@@ -5628,6 +5642,8 @@ static void G3Move() {
               "GetLoc, no SetControlRotation, no StopMovement",
               G3CallsAre({ { K::SetActorLoc, g_hero0 }, { K::SetWorldLoc, ro }, { K::SetRelLoc, ro } }),
               FxCallsStr(FxCalls()));
+        check("MOVE.08 write fails: on a free pawn a setter that did not run stays queued -- it lands where the raw "
+              "write would have [TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]", FxDropped() == "000", FxDropped());
         check("MOVE.08 write fails: no tier-2 line, and the read-only RelativeLocation still holds kStart",
               FxLogCount(FxText::kTier2) == 0 && FxEq3(FxVecAt(ro + FxOff::kRelativeLocation, kVecD), kStart),
               FxLogDump());
@@ -5663,6 +5679,24 @@ static void G3Move() {
         check("MOVE.08 attached, no setter ran: refused with -5, nothing written [TELEPORT-NOT-THERE-2027-01-01]",
               o.rc == Wirbel::TP_ERR_INVOKE && o.tier == kTierSentinel && FxEq3(FxPos(), kStart),
               G3Got(o) + " pos " + FxArrStr(FxPos()));
+        check("MOVE.08 attached, no setter ran: none of them may run later -- the caller was told that nothing moved "
+              "[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]",
+              FxCount(K::SetActorLoc) == 1 && FxCount(K::SetWorldLoc) == 1 && FxDropped() == "11", FxDropped());
+    }
+    // The retry's setters too: its answer is tier 0, the pawn is not there.
+    FxReset();
+    FxMoveMode(K::SetActorLoc, FxMove::Lies);
+    FxMoveMode(K::SetWorldLoc, FxMove::Lies);
+    FxAttach(true);
+    FxClearRecorders();
+    {
+        const G3Out o = G3Recall();
+        bool moves = true, rest = false;
+        for (const FxCall& c : FxCalls())
+            (c.kind == K::SetActorLoc || c.kind == K::SetWorldLoc ? moves = moves && c.drop : rest = rest || c.drop);
+        check("FRZ attached: every setter of the move and of its retry is one that never runs late, and no other call is",
+              o.rc == Wirbel::TP_OK && o.tier == 0 && FxCount(K::SetActorLoc) == 3 && moves && !rest,
+              G3Got(o) + " " + FxDropped());
     }
     FxReset();
     FxUE4World();
@@ -7056,7 +7090,58 @@ static void BlockLast() {
         }
     }
 
-    // ── LAST.03: the slot is replaced BEFORE the move, so a move that then fails has already replaced it ──
+    // ── LAST.06: a jump that failed and moved nothing leaves the slot as it was ──
+    // [TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]
+    {
+        const std::vector<SlotOp> jumps = {
+            { "RecallMarker", [] { FxPlantMarker(kSlotFirst, FxMarker(kDest, kMapA)); },
+              [] { return RunRecallMarker(false); }, 0 },
+            { "RecallExplicit", nullptr, [] { return RunExplicit(); }, 0 },
+            { "cursor hit", [] { FxHit(FxKind::HitCursor, kVisibility); }, [] { return RunCursor(true); }, 0 },
+            { "BugItGo", [] { FxPlantBugIt(FxMarker(kDest, kMapA)); }, [] { return RunBugItGo(); }, 0 },
+            { "TeleportRelative", nullptr, [] { return RunRelative(); }, 0 },
+        };
+        struct Way { const char* what; void (*setup)(); int32_t want; };
+        const Way ways[] = {
+            { "attached, no setter ran (-5)", [] {
+                  for (const FxKind k : { FxKind::SetActorLoc, FxKind::SetWorldLoc, FxKind::TeleportTo }) FxRcAlways(k, kRcNotRun);
+                  FxAttach(true);
+              }, Wirbel::TP_ERR_INVOKE },
+            { "attached, no setter (-4)", [] {
+                  FxActorFns(FxActorFnList({ .setActorLoc = FxSalShape::Missing, .teleportTo = false }));
+                  FxSceneFns(FxSceneFnList({ .world = FxCompShape::Missing, .relative = false }));
+                  FxAttach(true);
+              }, Wirbel::TP_ERR_REFLECTION },
+            { "free, no setter and the write is refused (-10)", [] {
+                  FxActorFns(FxActorFnList({ .setActorLoc = FxSalShape::Missing, .teleportTo = false }));
+                  FxSceneFns(FxSceneFnList({ .world = FxCompShape::Missing, .relative = false }));
+                  FxUseRoRoot();
+              }, Wirbel::TP_ERR_WRITE_FAILED },
+        };
+        for (const Way& w : ways)
+            for (const SlotOp& op : jumps) {
+                FxReset();
+                w.setup();
+                if (op.setup) op.setup();
+                FxPlantLast(PlantedLast());
+                const size_t logs = FxLogMark();
+                const int32_t rc = op.run();
+                const std::string id = std::string("LAST.06 ") + op.what + ", " + w.what;
+                check(Lbl(id, "the jump answers that code").c_str(), rc == w.want, FxS(rc));
+                check(Lbl(id, "the undo slot keeps the planted pose, and the log says so").c_str(),
+                      FxMarkerEq(FxLastNow(), PlantedLast()) && FxLogPrefix("Teleport: last position put back", 0, logs) == 1,
+                      FxMarkerStr(FxLastNow()) + " " + FxLogDump(logs));
+            }
+        // A slot the jump did not replace is not put back, and an empty one goes back to empty.
+        FxReset();
+        for (const FxKind k : { FxKind::SetActorLoc, FxKind::SetWorldLoc }) FxRcAlways(k, kRcNotRun);
+        FxAttach(true);
+        const int32_t rc = RunExplicit();
+        check("LAST.06 nothing saved before: the failed jump leaves the slot empty", rc == Wirbel::TP_ERR_INVOKE && !FxLastNow().Valid,
+              FxS(rc) + " " + FxMarkerStr(FxLastNow()));
+    }
+
+    // ── LAST.03: a setter still queued on a free pawn moves it later, so the slot keeps the pose before the jump ──
     {
         FxReset();
         FxPlantLast(PlantedLast());
@@ -7066,7 +7151,8 @@ static void BlockLast() {
         const int32_t rc = Wirbel::RecallExplicit(kDest, true, &tier, false);
         check("LAST.03 undo point first: every setter refused and the raw write fails -- -10",
               rc == Wirbel::TP_ERR_WRITE_FAILED, FxS(rc));
-        check("LAST.03 undo point first: the undo slot was already replaced with the pose before the jump",
+        check("LAST.03 undo point first: the setters are still queued and will move the pawn, so the undo slot holds the "
+              "pose before the jump",
               FxMarkerEq(FxLastNow(), StartMarker()), FxMarkerStr(FxLastNow()));
     }
 
