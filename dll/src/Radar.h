@@ -46,11 +46,10 @@
 //                   (Bigger/Smaller/Between/Increased/Decreased rejected
 //                    DLL-side for string types — no natural ordering)
 //   Vector:
-//     - Types:      FVector / FRotator / FTransform (translation only).
+//     - Types:      FVector / FRotator (FTransform: no struct maps to it).
 //                   FVector / FRotator are 3 floats (X,Y,Z) or
-//                   (Pitch,Yaw,Roll). FTransform scans the Translation
-//                   FVector — the most useful cheat axis; Rotation +
-//                   Scale are out of scope to keep the UI surface tight.
+//                   (Pitch,Yaw,Roll). An FVector scan opens structs, so it
+//                   finds a transform's Translation.
 //     - First scan: Exact / Bigger / Smaller (component-wise; Between
 //                   takes a single second vector for upper bound)
 //     - Next scan:  + Changed / Unchanged / Increased / Decreased
@@ -115,8 +114,7 @@ enum class DataType : uint8_t {
     // DataType: UE5's LWC made "FVector" 3xdouble while "FVector3f" stayed
     // 3xfloat, and a single game holds both. SizeOf() therefore returns 0
     // here (variable, like the string + multi-numeric types).
-    // FTransform scans the Translation FVector only (Rotation + Scale out
-    // of scope to keep UI tight) — no struct name maps to it today.
+    // FTransform has no struct name mapped to it: an FVector scan finds a transform's Translation.
     FVector,
     FRotator,
     FTransform,

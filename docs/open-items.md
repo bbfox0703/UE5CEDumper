@@ -125,7 +125,6 @@ Wanted, not built.
 | `CFG-precise attribution` | - | A real Blueprint bytecode decoder for exact event attribution and wrapped writes, only when a wrong attribution is met. | nothing | todo |
 | `Path 2 follow-ups` | - | Native cross-reference still lacks property to function lookup, indexed accesses, vtable calls and switch tables. | nothing | todo |
 | `ObjectProperty return resolution` | - | Show an invoke's returned object as name and class, and expand structs nested inside a returned struct. | nothing | todo |
-| `FTransform Translation offset` | - | Value Search finds no vector inside an FTransform; the translation offset has to be chosen per engine version. | nothing | todo |
 | `LiveWalker batch generator` | - | Export several mixed Live Walker rows as one CE table; needs its own UX design first. | nothing | todo |
 | `FunctionCategory.Timing` | - | A Timing category for functions, plus invoke wrappers for the engine's own global time dilation and game time. | nothing | todo |
 | `GAS effect cooldowns` | - | Read active GAS effects and their remaining time; deferred until a GAS title needs it. | nothing | todo |

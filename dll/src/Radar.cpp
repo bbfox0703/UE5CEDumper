@@ -340,14 +340,9 @@ const std::vector<std::string>& VectorStructNames(DataType dt) {
         "DoubleVector",      // LidarPointCloud plugin, late UE4: three doubles
     };
     static const std::vector<std::string> kRot  = { "Rotator", "Rotator3f", "Rotator3d" };
-    // FTransform unsupported: layout starts with FQuat Rotation (16B UE4 /
-    // 32B UE5 LWC), so reading 12 bytes from struct start would grab
-    // the Rotation quat's first three floats, not Translation. Proper
-    // support needs per-version offset detection (Translation lives at
-    // +16 non-LWC, +32 LWC). Leaving FTransform DataType in the enum
-    // so the C# wire enum can stay stable, but no struct names map to
-    // it -- a scan returns 0 candidates; supporting it needs that
-    // per-version offset table.
+    // No struct is an FTransform value: one starts with its Rotation quat, so a vector read at its start would be that.
+    // A transform's position is found by an FVector scan, which opens structs and reads Translation at its reflected
+    // offset. The type stays so the wire enum does not move.
     static const std::vector<std::string> kEmpty;
     switch (dt) {
         case DataType::FVector:    return kVec;

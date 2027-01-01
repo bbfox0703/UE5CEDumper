@@ -2376,7 +2376,7 @@ Candidate object (also returned by `refine_value_scan` and `query_candidates`):
 - `"Unknown data_type: <x>"`, `"Unknown scan_type: <x>"`, `"scan_type '<x>' is only valid for refine (no prevValue on first scan)"`, `"scan_type '<x>' is not valid for data_type '<y>'"`.
 - `"Invalid 'value' for data_type <y>"` (vector: `... (expected 'X,Y,Z' float triple)`; Numeric*: `... (does not fit any numeric width)`); `"Between requires 'value2' for data_type <y>"` (and variants); `"Between range '<a>'..'<b>' covers no numeric width of <y>"`; `"session_not_found"` if the session vanished before the reply (DLL shutting down).
 - A string scan with an empty `value` opens a session with 0 candidates.
-- `FTransform` is accepted but no struct maps to it: it always finds 0 candidates.
+- `FTransform` is accepted but no struct maps to it: it always finds 0 candidates. To find a transform's position, scan for `FVector`: a hit inside one is `<Field>.Translation`.
 - No `truncated` flag: `total == max_results` means the cap was reached.
 - Session lifetime: a session belongs to the pipe connection that began it; on any other connection its id answers `session_not_found`. A connection keeps at most 8 value-scan sessions; a 9th `begin_value_scan` drops its least recently used one. A session idle for 300 s is dropped the next time the same connection runs `begin_value_scan`, `refine_value_scan` or `end_value_scan`. All of a connection's sessions are dropped when it disconnects. Call `end_value_scan` when done.
 

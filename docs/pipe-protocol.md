@@ -429,7 +429,7 @@ A session is the **connection's that began it** ([PIPE-PER-PROCESS-2026-11-06] S
 // First Scan — open a new session, return enriched candidates.
 // data_type: Int8/Int16/Int32/Int64/UInt8/UInt16/UInt32/UInt64/Float/Double/Bool
 //          | FString/FName/FText           (Phase 2A — case-insensitive default)
-//          | FVector/FRotator/FTransform   (Phase 2B — FTransform reserved, 0 hits pending Translation offset)
+//          | FVector/FRotator/FTransform   (Phase 2B — FTransform reserved, 0 hits; an FVector scan finds <Field>.Translation)
 // scan_type for numeric/vector: Exact/Bigger/Smaller/Between
 // scan_type for string:         Exact/Contains/StartsWith/EndsWith
 // value:    string-encoded target (e.g. "100", "3.14", "true", "Engine", "100,200,300" CSV for vectors)

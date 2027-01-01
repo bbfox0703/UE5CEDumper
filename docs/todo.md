@@ -8347,9 +8347,10 @@ direction, both shipped (dev-log builds 838-872).
   (b) Recursively expand nested structs (`FHitResult.Location` → its own FVector rows).
   *Parent: #5 structured-return DataGrid shipped build 775, PR #211.*
 
-- **#0c FTransform Translation offset** — Effort: **S** · Risk: low. `VectorStructNames
-  (FTransform)` returns empty → zero hits. Needs per-version Translation offset detection
-  (UE4 / UE5-non-LWC at +16, UE5 LWC at +32).
+- ✅ **#0c FTransform Translation offset** — **not needed since build 3821** (checked 2027-01-01). A scan for FVector
+  opens structs, and UE reflects `Translation`, so a transform's position is found as `<Field>.Translation` at the offset
+  the engine itself gives, on every version (`[VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23]`). The separate `FTransform`
+  type stays on the wire with no struct behind it, and the UI does not offer it.
   *Parent: Value Search Phase 2 vectors shipped build 757, PR #208.*
 
 - **FString / FText / TArray input in baked AA Script** — Effort: **M** · Risk: **med**.
