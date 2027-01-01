@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Internationalization/StringTableRegistry.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
@@ -308,6 +309,13 @@ void ADumperTestActor::D4b_OnPingProbe(int32 /*Ping*/)
 void ADumperTestActor::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// [FTEXT-DISPLAYED-2026-12-23] Here and not in the constructor, which also runs for the class default: a table is
+	// registered once.
+	LOCTABLE_NEW("DT54Table", "DumperTest54");
+	LOCTABLE_SETSTRING("DT54Table", "Line", "From the table 54");
+	Text_Table = LOCTABLE("DT54Table", "Line");
+	Text_Plain = FText::FromString(TEXT("Not from a table 54"));
 
 	// [VND584-04] The interface fixture's instance (see ADumperTestIfaceActor).
 	if (UWorld* World = GetWorld())
