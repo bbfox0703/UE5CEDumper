@@ -1919,7 +1919,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         // Console -> RequestParameterInvoke fires when a multi-param exec
         // command is selected. Opens the standard InvokeParamDialog in
         // PipeInvoke mode so the user fills values + presses FIRE to run.
-        Console.RequestParameterInvoke += async (className, funcName, rowClassAddr) =>
+        Console.RequestParameterInvoke += async (className, funcName, rowClassAddr, rowClassPath) =>
         {
             try
             {
@@ -1951,7 +1951,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                     className, funcName, inputParams, funcMatch.Parameters.ToList(), funcMatch.ParmsSize,
                     "", _dump, _engineState?.UEVersion ?? 0,
                     aobMaker: _aobMaker, platform: _platform,
-                    mode: Views.InvokeDialogMode.PipeInvoke);
+                    mode: Views.InvokeDialogMode.PipeInvoke, classPath: rowClassPath);
                 var result = await dialog.ShowDialog<string?>(owner);
                 StatusText = result == "ok"
                     ? $"exec {className}::{funcName} dialog closed"
@@ -3306,21 +3306,21 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task ExportSymbolsX64dbgAsync()
     {
         await ExportSymbolsAsync("x64dbg Database (*.dd64)", ".dd64",
-            (symbols, moduleName) => SymbolExportService.GenerateX64dbgDatabase(symbols, moduleName));
+            SymbolExportService.GenerateX64dbgDatabase);
     }
 
     [RelayCommand]
     private async Task ExportSymbolsGhidraAsync()
     {
         await ExportSymbolsAsync("Ghidra Symbols (*.txt)", ".txt",
-            (symbols, _) => SymbolExportService.GenerateGhidraSymbols(symbols));
+            SymbolExportService.GenerateGhidraSymbols);
     }
 
     [RelayCommand]
     private async Task ExportSymbolsIdaAsync()
     {
         await ExportSymbolsAsync("IDA Script (*.idc)", ".idc",
-            (symbols, _) => SymbolExportService.GenerateIdaScript(symbols));
+            SymbolExportService.GenerateIdaScript);
     }
 
     /// <summary>
@@ -3979,7 +3979,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task ExportSymbolsAsync(
         string filterName, string filterExtension,
-        Func<IReadOnlyList<SymbolEntry>, string, string> generator)
+        Func<IReadOnlyList<SymbolEntry>, string> generator)
     {
         if (_engineState == null) return;
 
@@ -3999,11 +3999,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             StatusText = "Collecting symbols...";
 
-            var symbols = await SymbolExportService.CollectSymbolsAsync(
-                _dump, moduleName, _engineState.ModuleBase, progress);
+            var symbols = await SymbolExportService.CollectSymbolsAsync(_dump, progress);
 
             progress.Report("Writing file...");
-            var content = generator(symbols, moduleName);
+            var content = generator(symbols);
             await ExportFile.WriteTextAsync(filePath, content);
 
             progress.Complete($"Exported {symbols.Count} symbols");

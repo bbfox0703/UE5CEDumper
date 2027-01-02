@@ -19,8 +19,9 @@ namespace UE5DumpUI.Models;
 /// After a game RESTART they go stale. On load the spine is RE-RESOLVED from a live anchor
 /// (GWorld / GameEngine) by re-walking the stable field name+offset chain, which
 /// reconstructs fresh addresses so the bookmark still lands on the right object after a
-/// restart (see <c>LiveWalkerViewModel.TryReresolveBookmarkSpineAsync</c>). When
-/// re-resolution can't re-anchor (non-GWorld root / a hop no longer matches), the load
+/// restart (see <c>LiveWalkerViewModel.TryReresolveBookmarkSpineAsync</c>). A DataTable opened
+/// by its address is found again by its name instead. When
+/// re-resolution can't re-anchor (any other address root / a hop no longer matches), the load
 /// path validates the walked class against <c>SavedClassName</c> and the object against
 /// <c>SavedObjectName</c> (another instance of the class can hold the saved address; a struct
 /// leaf, which has no name of its own, is checked through the object holding it) and

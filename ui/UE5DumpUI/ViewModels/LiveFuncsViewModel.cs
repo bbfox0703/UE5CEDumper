@@ -1740,6 +1740,15 @@ public partial class LiveFuncsViewModel : ViewModelBase
         StatusText = await Helpers.AobMakerActions.DisassembleFunctionAsync(AobMaker, _dump, row.FuncAddr, row.FuncName, _log);
     }
 
+    /// <summary>The Blueprint bytecode of the function that fired, as text.</summary>
+    [RelayCommand]
+    private async Task ShowFuncScriptAsync(PeProfileEntry? row)
+    {
+        // [TRACE-UNLOADED-NAMES] An unloaded row's address is dead: nothing to read there.
+        if (row == null || row.IsUnloaded) return;
+        await Views.FunctionScriptDialog.ShowForFunctionAsync(row.FuncName, row.FuncAddr, _dump, _platform);
+    }
+
     /// <summary>Called when the Live Funcs tab is shown: the trace slider's memory line reads the free memory again.</summary>
     public void OnEnteringTab()
     {

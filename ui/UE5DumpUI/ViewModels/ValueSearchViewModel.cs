@@ -289,10 +289,8 @@ public partial class ValueSearchViewModel : ViewModelBase
         ValueScanDataType.FString,
         ValueScanDataType.FName,
         ValueScanDataType.FText,
-        // Vector types. FTransform is wire-stable but
-        // currently returns zero hits pending per-version Translation
-        // offset detection; deliberately not exposed in the dropdown
-        // until that lands.
+        // Vector types. FTransform is not offered: no struct maps to it in the DLL, and an FVector scan opens structs,
+        // so it finds a transform's Translation.
         ValueScanDataType.FVector,
         ValueScanDataType.FRotator,
     };

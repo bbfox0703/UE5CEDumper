@@ -597,8 +597,7 @@ public sealed class SnapshotStore : ISnapshotStore
         {
             using var cmd = _conn.CreateCommand();
             cmd.Transaction = _tx;
-            cmd.CommandText = "SELECT (page_count - freelist_count) * page_size " +
-                              "FROM pragma_page_count, pragma_freelist_count, pragma_page_size;";
+            cmd.CommandText = LiveBytesSql;
             return (long)cmd.ExecuteScalar()!;
         }
 
@@ -815,14 +814,15 @@ public sealed class SnapshotStore : ISnapshotStore
             });
         }
 
-        // Estimate each snapshot's on-disk size by pro-rating the DB file size
-        // across all field rows (snapshots share one per-game DB file).
-        long fileBytes = FileSizeOf(DatabasePath);
+        // Estimate each snapshot's on-disk size by pro-rating the pages in use across all field rows (snapshots share
+        // one per-game DB file). Not the file's length: the pages a deleted snapshot left free belong to none of them.
+        await reader.DisposeAsync();
+        long liveBytes = await LiveBytesAsync(conn, ct);
         long totalFields = 0;
         foreach (var m in list) totalFields += m.FieldCount;
-        if (totalFields > 0 && fileBytes > 0)
+        if (totalFields > 0 && liveBytes > 0)
         {
-            double bytesPerField = (double)fileBytes / totalFields;
+            double bytesPerField = (double)liveBytes / totalFields;
             foreach (var m in list) m.EstBytes = (long)(m.FieldCount * bytesPerField);
         }
         return list;
@@ -860,26 +860,33 @@ public sealed class SnapshotStore : ISnapshotStore
 
         if (quotaBytes <= 0) return 0;  // unlimited (WAL already folded above)
 
-        long fileBytes = FileSizeOf(DatabasePath);   // accurate size after folding the WAL
-        if (fileBytes <= quotaBytes) return 0;       // under quota → no eviction
+        // The pages in use, not the file: a snapshot deleted by hand leaves its pages behind, and a file over the quota
+        // on their account holds snapshots that fit. Those pages are given back instead. [SNAPSHOT-QUOTA-FREE-PAGES]
+        long liveBytes = await LiveBytesAsync(conn, ct);
+        if (liveBytes <= quotaBytes)
+        {
+            if (FileSizeOf(DatabasePath) > quotaBytes) await ReclaimDiskAsync(conn, ct);
+            return 0;
+        }
 
-        // Read snapshots newest-first with their field counts.
+        // Every row takes space, and only the usable ones are ranked: an unusable capture is deleted before the next one
+        // starts, so it takes no place of a good snapshot, the newest's included. [SNAPSHOT-RETENTION-UNUSABLE]
         var rows = new List<(long id, int fields)>();
         long totalFields = 0;
         await using (var cmd = conn.CreateCommand())
         {
-            cmd.CommandText = "SELECT id, field_count FROM snapshots ORDER BY id DESC;";
+            cmd.CommandText = $"SELECT id, field_count, {UsableWhere} FROM snapshots ORDER BY id DESC;";
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
                 int fc = r.IsDBNull(1) ? 0 : r.GetInt32(1);
-                rows.Add((r.GetInt64(0), fc));
+                if (r.GetInt32(2) != 0) rows.Add((r.GetInt64(0), fc));
                 totalFields += fc;
             }
         }
         if (rows.Count <= 1) return 0;  // always keep at least the newest
 
-        double bytesPerField = totalFields > 0 ? (double)fileBytes / totalFields : 0;
+        double bytesPerField = totalFields > 0 ? (double)liveBytes / totalFields : 0;
         long kept = 0;
         var dropIds = new List<long>();
         bool keeping = true;
@@ -896,8 +903,32 @@ public sealed class SnapshotStore : ISnapshotStore
         }
         if (dropIds.Count == 0) return 0;
 
+        await DropSnapshotsAsync(conn, dropIds, ct);
+        _log?.Info(Constants.LogCatView,
+            $"SnapshotStore: quota eviction dropped {dropIds.Count} oldest snapshot(s)");
+        return dropIds.Count;
+    }
+
+    // A finished capture the queries read: what retention ranks.
+    private const string UsableWhere = "(COALESCE(is_usable,1)<>0 AND capture_owner='')";
+
+    // The bytes of the pages in use: the file's own length counts the pages a deleted snapshot left free as well.
+    private static async Task<long> LiveBytesAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = LiveBytesSql;
+        return (long)(await cmd.ExecuteScalarAsync(ct) ?? 0L);
+    }
+
+    private const string LiveBytesSql =
+        "SELECT (page_count - freelist_count) * page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size;";
+
+    // Delete these snapshots' rows from every table in one transaction, then give the disk back: DELETE alone does not
+    // shrink the file (see ReclaimDiskAsync).
+    private async Task DropSnapshotsAsync(SqliteConnection conn, List<long> ids, CancellationToken ct)
+    {
+        await using (var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct))
         {
-            await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
             await using var del = conn.CreateCommand();
             del.Transaction = tx;
             del.CommandText =
@@ -906,16 +937,10 @@ public sealed class SnapshotStore : ISnapshotStore
                 "DELETE FROM pivot_index_built WHERE snapshot_id=$id; " +
                 "DELETE FROM snapshots WHERE id=$id;";
             var p = del.Parameters.Add("$id", SqliteType.Integer);
-            foreach (var id in dropIds) { p.Value = id; await del.ExecuteNonQueryAsync(ct); }
+            foreach (var id in ids) { p.Value = id; await del.ExecuteNonQueryAsync(ct); }
             await tx.CommitAsync(ct);
         }
-        // Reclaim disk now that rows are gone (DELETE alone doesn't shrink, and VACUUM
-        // only truncates the file in a rollback journal mode — see ReclaimDiskAsync).
         await ReclaimDiskAsync(conn, ct);
-
-        _log?.Info(Constants.LogCatView,
-            $"SnapshotStore: quota eviction dropped {dropIds.Count} oldest snapshot(s)");
-        return dropIds.Count;
     }
 
     public async Task<int> EnforceCountAsync(int keepNewest, CancellationToken ct = default)
@@ -929,32 +954,18 @@ public sealed class SnapshotStore : ISnapshotStore
 
         if (keepNewest <= 0) return 0;   // 0/negative = unlimited (WAL already folded above)
 
-        // Newest-first; the first keepNewest survive, the rest drop.
+        // Newest-first; the first keepNewest survive, the rest drop. Usable ones only, as the quota ranks them.
         var ids = new List<long>();
         await using (var cmd = conn.CreateCommand())
         {
-            cmd.CommandText = "SELECT id FROM snapshots ORDER BY id DESC;";
+            cmd.CommandText = $"SELECT id FROM snapshots WHERE {UsableWhere} ORDER BY id DESC;";
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) ids.Add(r.GetInt64(0));
         }
         if (ids.Count <= keepNewest) return 0;   // already within the count (also keeps ≥1)
 
         var dropIds = ids.GetRange(keepNewest, ids.Count - keepNewest);
-        {
-            await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
-            await using var del = conn.CreateCommand();
-            del.Transaction = tx;
-            del.CommandText =
-                "DELETE FROM fields WHERE snapshot_id=$id; " +
-                "DELETE FROM class_counts WHERE snapshot_id=$id; " +
-                "DELETE FROM pivot_index_built WHERE snapshot_id=$id; " +
-                "DELETE FROM snapshots WHERE id=$id;";
-            var p = del.Parameters.Add("$id", SqliteType.Integer);
-            foreach (var id in dropIds) { p.Value = id; await del.ExecuteNonQueryAsync(ct); }
-            await tx.CommitAsync(ct);
-        }
-        await ReclaimDiskAsync(conn, ct);   // shrink the file (see EnforceQuotaAsync)
-
+        await DropSnapshotsAsync(conn, dropIds, ct);
         _log?.Info(Constants.LogCatView,
             $"SnapshotStore: count retention dropped {dropIds.Count} oldest snapshot(s), kept newest {keepNewest}");
         return dropIds.Count;
@@ -1431,6 +1442,7 @@ public sealed class SnapshotStore : ISnapshotStore
 
         // Pass 1: OLD snapshot -> fieldKey -> (hex, num).
         var oldFields = new Dictionary<string, (string hex, double? num)>(StringComparer.Ordinal);
+        var oldOwners = new KeyOwners();
         await using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = sql;
@@ -1442,6 +1454,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 if ((++rc & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
                 string cls = r.IsDBNull(0) ? "" : r.GetString(0);
                 if (deny != null && deny.Contains(cls)) continue;
+                if (!oldOwners.Owns(SpcObjectKey(mode, r, cls), r)) continue;
                 string prop = r.IsDBNull(4) ? "" : r.GetString(4);
                 oldFields[Intern(SpcKey(mode, r, cls, prop))] =
                     (r.IsDBNull(7) ? "" : r.GetString(7), r.IsDBNull(8) ? (double?)null : r.GetDouble(8));
@@ -1450,6 +1463,7 @@ public sealed class SnapshotStore : ISnapshotStore
 
         // Pass 2: NEW snapshot -> bucket shared fields per object.
         var objs = new Dictionary<string, GroupObjAcc>(StringComparer.Ordinal);
+        var newOwners = new KeyOwners();
         await using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = sql;
@@ -1461,9 +1475,10 @@ public sealed class SnapshotStore : ISnapshotStore
                 if ((++rc & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
                 string cls = r.IsDBNull(0) ? "" : r.GetString(0);
                 if (deny != null && deny.Contains(cls)) continue;
+                string objKey = SpcObjectKey(mode, r, cls);
+                if (!newOwners.Owns(objKey, r)) continue;
                 string prop = r.IsDBNull(4) ? "" : r.GetString(4);
                 if (!oldFields.TryGetValue(SpcKey(mode, r, cls, prop), out var old)) continue; // not in old -> unstable
-                string objKey = SpcObjectKey(mode, r, cls);
                 if (!objs.TryGetValue(objKey, out var acc))
                 {
                     acc = new GroupObjAcc
@@ -1531,6 +1546,21 @@ public sealed class SnapshotStore : ISnapshotStore
         SpcJoinMode.InSession => cls + (char)1 + (r.IsDBNull(9) ? -1L : r.GetInt64(9)),
         _ /* Strict */        => cls + (char)1 + (r.IsDBNull(1) ? "" : r.GetString(1)),
     };
+
+    // Spawn siblings (Foo_1, Foo_2) share one SpcObjectKey outside In-session, and a group match reads the fields under
+    // a key as one object's. Within a snapshot the key belongs to the first object met with it, as a field's own key does
+    // in the plain query; a sibling's fields are left out. [SNAPGROUP-SIBLING-MIX]
+    private sealed class KeyOwners
+    {
+        private readonly Dictionary<string, long> _index = new(StringComparer.Ordinal);
+        public bool Owns(string objKey, SqliteDataReader r)
+        {
+            long index = r.IsDBNull(9) ? -1L : r.GetInt64(9);
+            if (_index.TryGetValue(objKey, out var first)) return first == index;
+            _index[objKey] = index;
+            return true;
+        }
+    }
 
     // Per-object accumulator for Mode B: the object's identity + display fields (from
     // the newest snapshot) + its shared-field leaves carrying [old, new] sequences.
@@ -1872,6 +1902,7 @@ public sealed class SnapshotStore : ISnapshotStore
             cmd.Parameters.AddWithValue("$id", snapshotIds[0]);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             int rowCount = 0;
+            var owners = new KeyOwners();
             while (await r.ReadAsync(ct))
             {
                 // Microsoft.Data.Sqlite's ReadAsync runs synchronously and ignores
@@ -1886,6 +1917,9 @@ public sealed class SnapshotStore : ISnapshotStore
                 // SpcKey) so elements stay distinct; the filter + display use the path.
                 string displayProp = SpcDisplayProp(r, prop);
                 if (classContains.Length > 0 && cls.IndexOf(classContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                // Before the property filter: which object a key belongs to must not depend on what is asked of it.
+                string objKey = computeObjKey ? SpcObjectKey(mode, r, cls) : "";
+                if (computeObjKey && !owners.Owns(objKey, r)) continue;
                 if (propBeforeIndex.Length > 0 && displayProp.IndexOf(propBeforeIndex, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 string key = SpcKey(mode, r, cls, prop);
                 if (cands.ContainsKey(key)) continue;
@@ -1894,7 +1928,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 c.Num.Add(r.IsDBNull(8) ? (double?)null : r.GetDouble(8));
                 if (computeObjKey)   // SPC group: remember which OBJECT this field belongs to
                 {
-                    c.ObjKey = Intern(SpcObjectKey(mode, r, cls));
+                    c.ObjKey = Intern(objKey);
                     c.Index  = r.IsDBNull(9) ? -1L : r.GetInt64(9);
                 }
                 cands[key] = c;
@@ -1911,11 +1945,13 @@ public sealed class SnapshotStore : ISnapshotStore
                 cmd.Parameters.AddWithValue("$id", snapshotIds[i]);
                 await using var r = await cmd.ExecuteReaderAsync(ct);
                 int rowCount = 0;
+                var owners = new KeyOwners();
                 while (await r.ReadAsync(ct))
                 {
                     if ((++rowCount & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
                     string cls  = r.IsDBNull(0) ? "" : r.GetString(0);
                     if (deny != null && deny.Contains(cls)) continue;
+                    if (computeObjKey && !owners.Owns(SpcObjectKey(mode, r, cls), r)) continue;
                     string prop = r.IsDBNull(4) ? "" : r.GetString(4);
                     string key = SpcKey(mode, r, cls, prop);
                     if (!cands.TryGetValue(key, out var c) || c.Seen) continue;

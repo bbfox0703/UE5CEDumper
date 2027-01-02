@@ -83,6 +83,9 @@ jobs:
           # nobody enforces survives about one commit, so this one is enforced (build 2543).
           & $py tools/check_live_verification.py
           if ($LASTEXITCODE -ne 0) { throw "check_live_verification.py FAILED ($LASTEXITCODE) - a roadmap 'In-game verification pending' caveat is untagged or untracked in docs/verification-register.md" }
+          # Both sides of the pipe type the names by hand, and a wrong request key is silent: the default is used.
+          & $py tools/check_pipe_request_parity.py
+          if ($LASTEXITCODE -ne 0) { throw "check_pipe_request_parity.py FAILED ($LASTEXITCODE) - the UI sends the DLL a pipe command it does not handle, or a request key that command does not read (the DLL then takes its default and still answers ok)" }
           # The one index of open work must agree with the two files that hold the detail, or it is read once and
           # then distrusted, and every session scans both files again.
           & $py tools/check_open_index.py

@@ -299,6 +299,26 @@ internal static class McpTools
                 [("func_addr", McpSchema.Addr("The UFunction's address (addr in read_functions)."), true)],
                 "walk_function_props", (a, r) => r["func_addr"] = a.Addr("func_addr"), HeavySeconds),
 
+            Pipe(game, "read_function_script", "A Blueprint function's script",
+                "A Blueprint function's bytecode as text, one statement a line: what it reads, writes, calls and "
+                + "compares with. method says why there is none (native: machine code; blueprint_no_script: no body). "
+                + "complete=false: stop says where the decoder gave up; the lines before it are still right, and none has events. "
+                + "odd_jumps above 0: misread, do not rely on it. An event graph (ExecuteUbergraph_*) lists its events "
+                + "in entries, and each line's events are indices into it. calls[].func_addr opens the called function (a derived "
+                + "class may override it); a virtual call on another object has none.",
+                [("func_addr", McpSchema.Addr("The UFunction's address (addr in read_functions)."), true),
+                 ("inline_temps", McpSchema.Bool("Write a compiler temporary that is set once and read once where it is "
+                    + "read, when the text still means the same. false: every statement as it is stored.", true), false),
+                 ("first", McpSchema.Int("Index of the first line returned.", 0, 10_000_000, 0), false),
+                 ("limit", McpSchema.Int("Most lines returned.", 1, 5000, 400), false)],
+                "walk_function_script", (a, r) =>
+                {
+                    r["func_addr"] = a.Addr("func_addr");
+                    r["inline_temps"] = a.Bool("inline_temps", true);
+                    r["first"] = a.Int("first", 0, 0, 10_000_000);
+                    r["limit"] = a.Int("limit", 400, 1, 5000);
+                }, HeavySeconds),
+
             Pipe(game, "read_function_code", "Native code address",
                 "The machine-code entry of a native UFunction (\"\" for a Blueprint function).",
                 [("func_addr", McpSchema.Addr("The UFunction's address."), true)],

@@ -1,10 +1,10 @@
 {
   "engine": "UE 5.4",
-  "source_commit": "6118406d",
-  "source_sha256": "8db2e090880e4f07a9e4426062339bc57585223176005e5281f5f675e67f12b6",
-  "captured_utc": "2026-12-30T11:21:49+00:00",
+  "source_commit": "89473527",
+  "source_sha256": "682c96e3aafed33af5dffca1d57ff65f7b6927a37c360cb9fc59c035f2de6286",
+  "captured_utc": "2027-01-01T07:13:02+00:00",
   "build_command": "\"<DRIVE>\\Program Files\\Epic Games\\UE_5.4\\Engine\\Build\\BatchFiles\\Build.bat\" DumperTestEditor Win64 Development -Project=\"<project>\\DumperTest.uproject\" -WaitMutex",
-  "packaged_root": "<CORPUS>/DumperTest",
+  "packaged_root": "<CORPUS>\\DumperTest",
   "configs": {
     "Development": {
       "file": "DumperTest.exe",
@@ -29,8 +29,8 @@
     },
     "Shipping": {
       "file": "DumperTest-Win64-Shipping.exe",
-      "size": 132400640,
-      "sha256": "c20d05d23b29d96b921a2d02e463b94d2037f755c300f1031e4c3b3e1934f5dc",
+      "size": 132405248,
+      "sha256": "c4d7f2abb89f61c34e2050e5eab594f176ad33d79044ef4ab504db36b8047c03",
       "reflected_present": {
         "DumperTestActor": 4,
         "DumperTestSubsystem": 1,
@@ -46,7 +46,7 @@
         "RawFloat": 0,
         "RawDouble": 0
       },
-      "exe_mtime": "2026-12-30T09:23:12+00:00"
+      "exe_mtime": "2027-01-01T07:11:53+00:00"
     },
     "DebugGame": {
       "file": "DumperTest-Win64-DebugGame.exe",
@@ -70,9 +70,12 @@
       "exe_mtime": "2026-12-30T09:30:07+00:00"
     }
   },
-  "problems": [],
+  "problems": [
+    "STALE BINARY: Development was built before 'DumperTest.rc' was last edited in <PROJECT>\\Source\\DumperTest -- re-package before trusting any value from it",
+    "STALE BINARY: DebugGame was built before 'DumperTest.rc' was last edited in <PROJECT>\\Source\\DumperTest -- re-package before trusting any value from it"
+  ],
   "built_from": {
     "path": "<PROJECT>\\Source\\DumperTest",
-    "source_sha256": "8db2e090880e4f07a9e4426062339bc57585223176005e5281f5f675e67f12b6"
+    "source_sha256": "682c96e3aafed33af5dffca1d57ff65f7b6927a37c360cb9fc59c035f2de6286"
   }
 }

@@ -107,13 +107,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build.ps1" -Target UI
 
 # Run tests only
-# ⚠ -Target Test does NOT compile the whole DLL. It builds 26 test executables, and
-#   **33 of the 33** dll/src .cpp files reach a test target: dll_core_test #includes
+# ⚠ -Target Test does NOT compile the whole DLL. It builds 28 test executables, and
+#   **34 of the 34** dll/src .cpp files reach a test target: dll_core_test #includes
 #   Aura / Genau / Macht / Radar / Serie / Ubel / Denken / Flamme / Linie / Solitar into one TU,
 #   dll_helpers_test compiles Falsch, and grausam_window_test / sein_retention_test /
 #   methode_plugin_test / mimic_mailbox_test / stark_dispatch_test / schlacht_seethrough_test /
 #   wirbel_teleport_test / edel_target_test / serie_names_test / genau_scan_test / ubel_walk_test / aura_search_test /
-#   land_handoff_test / heiter_entry_test take one each, proxy_forward_test the four Lugner files, sense_stats_test Sense and BuildStamp, fern_pipe_test Fern, and solitar_god_test / dunste_fly_test / hemmung_time_test /
+#   land_handoff_test / heiter_entry_test take one each, proxy_forward_test the four Lugner files, sense_stats_test Sense and BuildStamp, phrase_script_test Phrase, fern_pipe_test Fern, and solitar_god_test / dunste_fly_test / hemmung_time_test /
 #   laufen_movement_test / solide_force_test and frieren_export_test compile Solitar / Dunste / Hemmung / Laufen / Solide / Frieren against ue5_testcore
 #   (those core files as a library). Reached is not covered (todo.md `[CPP-TEST-TARGET-GAP-2026-11-23]` has what is
 #   left), and no test links the DLL itself. Build the
@@ -188,12 +188,13 @@ derive them, never hand-edit** (`tools/check_derived_counts.py` pins the ones wr
 |      +-- Serie    (FNamePool)     UE5 pool / UE4 TNameEntry
 |      +-- Ubel     (UStructWalker) FField + UProperty walk
 |      +-- Denken   (NativeDisasm)  Zydis property xref
+|      +-- Phrase   (ScriptDecoder) Blueprint bytecode
 |      +-- Sein     (Logger)        5 categories, per process
 |      +-- Tot      (Cancellation)  cooperative abort flag
 |
 |   -- interfaces ------------------------------------
 |      +-- Frieren  (ExportAPI)     C ABI for CE Lua
-|      +-- Fern     (PipeServer)    JSON over named pipe; the live count is **108** commands
+|      +-- Fern     (PipeServer)    JSON over named pipe; the live count is **109** commands
 |      +-- Mimic    (Mailbox)       shared-memory command channel for CE Lua
 |      +-- Stark    (GameThreadDispatch)  MinHook ProcessEvent hook
 |      +-- Lugner   (Proxy)         version/dinput8/dxgi/winmm forwarders
@@ -258,7 +259,7 @@ line, trim a row, do not grow.
 | [docs/todo.md](docs/todo.md) | The detail of each open item, with effort/risk tags. |
 | [docs/verification-register.md](docs/verification-register.md) | **What is shipped but not yet proven on a running game** — one row per check, each naming its acceptance test. ⛔ Read its charter before proposing to delete a row. |
 | [docs/dev-log.md](docs/dev-log.md) | **What shipped** — append-only, newest-first milestone history per build number. Read when investigating when or why X was added. |
-| [docs/architecture.md](docs/architecture.md) | Directory structure (**33 .cpp + 46 .h** DLL files, **301** test files, and what each does), git submodules, build environment, component interaction + startup sequence, log layout + retention. |
+| [docs/architecture.md](docs/architecture.md) | Directory structure (**34 .cpp + 47 .h** DLL files, **302** test files, and what each does), git submodules, build environment, component interaction + startup sequence, log layout + retention. |
 | [docs/dll-spec.md](docs/dll-spec.md) | C++ DLL interface — C ABI exports (**66** — derive it, never hand-edit), the public headers, DynOff runtime offset tables, the CE Lua inject-only bridge. ⚠ The headers are ground truth; this doc trails them. |
 | [docs/working-lessons.md](docs/working-lessons.md) | ⭐ **How to work here.** Long — read the section the task needs: §1 before a verification claim, §2 before an audit, §3 before an Avalonia / CE / SQLite / build change, §4 for UE and CE facts, §6 before proposing an architecture or UX change (settled decisions), §8 before writing a code comment. Write new lessons here. |
 | [docs/naming-convention.md](docs/naming-convention.md) | Frieren-themed C++ file / namespace mapping (Macht/Genau/Aura/Serie/Ubel/Frieren/Fern/...) |

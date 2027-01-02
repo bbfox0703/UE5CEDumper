@@ -351,9 +351,11 @@
             <DropDownButton.Flyout>
               <MenuFlyout>
                 <MenuItem Header="{StaticResource str.Export.SymbolsX64dbg}"
-                          Command="{Binding ExportSymbolsX64dbgCommand}"/>
+                          Command="{Binding ExportSymbolsX64dbgCommand}"
+                          ToolTip.Tip="{StaticResource str.Tip.Export.SymbolsX64dbg}"/>
                 <MenuItem Header="{StaticResource str.Export.SymbolsGhidra}"
-                          Command="{Binding ExportSymbolsGhidraCommand}"/>
+                          Command="{Binding ExportSymbolsGhidraCommand}"
+                          ToolTip.Tip="{StaticResource str.Tip.Export.SymbolsGhidra}"/>
                 <MenuItem Header="{StaticResource str.Export.SymbolsIda}"
                           Command="{Binding ExportSymbolsIdaCommand}"/>
                 <Separator/>

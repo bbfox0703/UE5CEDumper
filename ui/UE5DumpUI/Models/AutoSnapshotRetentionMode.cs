@@ -54,6 +54,9 @@ public enum AutoStopReason
     /// <summary>The byte quota can only hold a single snapshot while the user wants
     /// to retain more, and auto-adjust-quota is off — the loop can make no progress.</summary>
     QuotaHoldsOne,
+
+    /// <summary>FixedCount mode got one unusable capture after another: its count may never be reached.</summary>
+    KeepsFailing,
 }
 
 /// <summary>Outcome of one capture attempt (<see cref="ViewModels.SnapshotViewModel"/>
@@ -66,6 +69,10 @@ public enum CaptureOutcome
     /// <summary>Capture stopped early but KEPT a usable partial snapshot
     /// (max-dataset cap or mid-capture low-disk stop).</summary>
     Partial,
+
+    /// <summary>Capture finished, but its snapshot is marked unusable (the object list changed under it, or a DLL scan
+    /// worker faulted): no query reads it, and it is deleted before the next capture.</summary>
+    Unusable,
 
     /// <summary>User cancelled — the partial was discarded + disk reclaimed.</summary>
     Cancelled,

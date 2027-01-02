@@ -9,9 +9,6 @@ public sealed class SymbolEntry
     /// <summary>Absolute hex address (e.g. "0x7FF612345678").</summary>
     public string Address { get; init; } = "";
 
-    /// <summary>Module-relative hex address (e.g. "0x1A2B3C0").</summary>
-    public string ModuleRelative { get; init; } = "";
-
     /// <summary>Label text (e.g. "AActor", "GObjects").</summary>
     public string Name { get; init; } = "";
 

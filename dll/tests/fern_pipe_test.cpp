@@ -2891,6 +2891,19 @@ static void Instances() {
           && Get(r, "/class_histogram/0/count", 0) == 4, Body(r).dump());
     r = c.Ask("find_instances", { { "name_filter", "hero" }, { "exclude_classes", { "BP_Hero_C", 3 } } });
     check("INST.22 by name, without a class named as noise", RowOf(r["instances"], "class", "BP_Hero_C").empty() && Len(r, "instances") >= 1, Body(r).dump());
+    // [INVOKE-PICKER-DERIVED] Which objects ARE of a class: the name test above answers another question.
+    r = c.Ask("find_instances", { { "class_name", "Actor" }, { "derived", true } });
+    row = RowOf(r["instances"], "name", "Hero1");
+    check("INST.40 the live objects of a class and of what derives from it", Get(r, "/derived", false) && row.value("addr", "") == h1 && row.value("class", "") == "BP_Hero_C"
+          && row.value("class_addr", "") == cls && RowOf(r["instances"], "name", "Default__BP_Hero_C").empty() && !Get(r, "/truncated", true) && !Get(r, "/aborted", true)
+          && Get(r, "/total", 0) == static_cast<int>(Len(r, "instances")), Body(r).dump());
+    const int every = Get(r, "/total", 0);
+    r = c.Ask("find_instances", { { "class_name", "Actor" }, { "derived", true }, { "limit", every } });
+    check("INST.41 as many as asked for is not too many", Get(r, "/total", 0) == every && !Get(r, "/truncated", true), Body(r).dump());
+    r = c.Ask("find_instances", { { "class_name", "Actor" }, { "derived", true }, { "limit", 1 } });
+    check("INST.42 one of them, and there are more", Len(r, "instances") == 1 && Get(r, "/truncated", false), Body(r).dump());
+    check("INST.43 derived from no class", Err(c.Ask("find_instances", { { "name_filter", "hero" }, { "derived", true } })) == "Missing class_name");
+    check("INST.44 a name test does not say derived", !Has(c.Ask("find_instances", { { "class_name", "Actor" } }), "derived"));
     check("INST.23 neither class nor name", Err(c.Ask("find_instances")) == "Missing class_name or name_filter");
     r = c.Ask("find_live_instance", { { "class_name", "Actor" } });
     check("INST.24 a live one of a class or of what derives from it", Str(r, "/pick") == "live" && Str(r, "/addr") == h0 && Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C"
@@ -3328,6 +3341,29 @@ static void Invokes() {
     check("INV.25 its object parameters are made ready over the bytes that were sent, before the call", Joined().find("prepare GiveGold, first 5") < Joined().find("queued GiveGold"), Joined());
     r = c.Ask("invoke_function", { { "class_name", "BP_Boss_C" }, { "func_name", "SetActorHiddenInGame" } });
     check("INV.26 a class with nothing alive: its default object, warned of", Str(r, "/instance_name") == "Default__BP_Boss_C" && Str(r, "/instance_pick") == "class_default" && Get(r, "/nonstatic_on_template", false), Body(r).dump());
+    {   // [INVOKE-CLASS-PATH-2027-01-01] Two loaded classes of one name, in two packages: only the path tells them apart.
+        const uintptr_t boss = g["BP_Boss_C"];
+        int32_t name = 0;
+        memcpy(&name, B(boss) + Grimoire::OFF_UOBJECT_NAME, sizeof name);
+        const std::string heroPath = Ubel::GetFullName(g["BP_Hero_C"]);
+        Put32(boss, Grimoire::OFF_UOBJECT_NAME, FName("BP_Hero_C"));
+        PutP(boss, DynOff::UOBJECT_OUTER, g["/Game/Map"]);
+        const auto at = [&](const std::string& path) { return c.Ask("invoke_function", { { "class_name", "BP_Hero_C" }, { "class_path", path }, { "func_name", "SetActorHiddenInGame" } }); };
+        const json other = at(Ubel::GetFullName(boss)), hero = at(heroPath), base = c.Ask("invoke_function", { { "class_name", "Actor" }, { "class_path", "/Script/Engine.Actor" }, { "func_name", "SetActorHiddenInGame" } });
+        check("INV.38 the class at the path, not another of its name", Str(other, "/instance_name") == "Default__BP_Boss_C" && Str(other, "/instance_pick") == "class_default", Body(other).dump());
+        check("INV.39 ...and the other one by its own path", Str(hero, "/instance_name") == "Hero0" && Str(hero, "/instance_pick") == "live", Body(hero).dump());
+        check("INV.40 an object of a class below the one at the path", Str(base, "/instance_name") == "Hero0" && Str(base, "/instance_pick") == "live", Body(base).dump());
+        Forget();
+        const json gone = at("/Game/Gone.BP_Hero_C"), notClass = at("/Game/Map.Map");
+        check("INV.41 no class at the path: nothing is called, and another of the name is not taken", Err(gone) == Renge::ClassPathNotFoundText("/Game/Gone.BP_Hero_C")
+              && Err(notClass) == Renge::ClassPathNotFoundText("/Game/Map.Map") && Joined().find("queued") == std::string::npos, gone.dump() + notClass.dump() + Joined());
+        Tot::RequestShutdown();
+        const json cut = at(heroPath);
+        Tot::ResetShutdown();
+        check("INV.42 a look for the path that was cut short is not 'no class there'", Err(cut) == Renge::InstanceLookupCancelledText("BP_Hero_C"), cut.dump());
+        Put32(boss, Grimoire::OFF_UOBJECT_NAME, name);
+        PutP(boss, DynOff::UOBJECT_OUTER, g["/Game/Hero"]);
+    }
     r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "direct_call", true } });
     check("INV.03 a call that needs no game thread, and no parameters", Ok(r) && Called("direct Helper on Hero1") == 1 && Get(r, "/parms_size", -1) == 0 && !Has(r, "result_hex"), Body(r).dump());
 
@@ -4385,6 +4421,17 @@ static void Links() {
     hit = of(c.Ask("walk_function_props", { { "func_addr", Hex(fOther) } }), "props", "name", "Wear");
     check("LINK.36 ...seen from the function too", Get(hit, "/occurrences", 0) == 1 && Str(hit, "/scope") == "instance", hit.dump());
     whole("LINK.17 what native code touches", c.Ask("walk_function_props", { { "func_addr", Hex(fNative) } }));
+    {
+        const json s = c.Ask("walk_function_script", { { "func_addr", Hex(fSet) } });
+        check("LINK.38 a script as statements", Ok(s) && Str(s, "/method") == "bytecode" && Get(s, "/complete", false) && Get(s, "/total", 0) == 2 && Len(s, "lines") == 2
+              && Str(s, "/lines/0/text") == "self.Wear = 1" && Str(s, "/lines/0/op") == "Let" && Get(s, "/lines/0/at", -1) == 0 && !Body(s)["lines"][0].contains("calls")
+              && Str(s, "/func_name") == "SetWear" && Str(s, "/owner_class") == Ubel::GetName(cGear) && !Body(s).contains("stop"), Body(s).dump());
+        const json w = c.Ask("walk_function_script", { { "func_addr", Hex(fSet) }, { "inline_temps", true } });
+        check("LINK.41 ...and how many of them stand in another", !Body(s).contains("inlined") && Get(w, "/inlined", -1) == 0 && Get(w, "/total", 0) == 2, Body(w).dump());
+        const json h = c.Ask("walk_function_script", { { "func_addr", Hex(fHit) }, { "limit", 1 } });
+        check("LINK.39 ...one it does not know to the end, and where that was", Ok(h) && !Get(h, "/complete", true) && Get(h, "/stop_at", -1) > 0 && Str(h, "/stop") != "" && Len(h, "lines") == 0, Body(h).dump());
+        check("LINK.40 a native function has none", Str(c.Ask("walk_function_script", { { "func_addr", Hex(fNative) } }), "/method") == "native" && Err(c.Ask("walk_function_script")) == "Missing func_addr");
+    }
     whole("LINK.18 a Blueprint function with no script is not read as native", c.Ask("walk_function_props", { { "func_addr", Hex(fEmpty) } }));
     whole("LINK.19 where native code is", c.Ask("get_function_code_addr", { { "func_addr", Hex(fNative) } }));
 

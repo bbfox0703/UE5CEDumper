@@ -51,9 +51,10 @@ public class InvokeParamDialogTests
     [Fact]
     public void FireTarget_without_an_address_sends_the_class_name()
     {
-        var t = InvokeParamDialog.FireTarget("", "CheatManager", null);
+        var t = InvokeParamDialog.FireTarget("", "CheatManager", null, "/Script/Engine.CheatManager");
         Assert.Null(t.InstanceAddr);
         Assert.Equal("CheatManager", t.ClassName);
+        Assert.Equal("/Script/Engine.CheatManager", t.ClassPath);   // [INVOKE-CLASS-PATH-2027-01-01] which of that name
         Assert.Null(t.ExpectClassAddr);
     }
 
@@ -62,13 +63,13 @@ public class InvokeParamDialogTests
     {
         // The DLL applies expect_class_addr to the object it picks too, as an equality test: sent with a class name it
         // would refuse every subclass object the resolver may take (a Blueprint's _C), so it must not be sent.
-        Assert.Null(InvokeParamDialog.FireTarget("", "PlayerController", "0x7FF6CC00").ExpectClassAddr);
+        Assert.Null(InvokeParamDialog.FireTarget("", "PlayerController", "0x7FF6CC00", null).ExpectClassAddr);
     }
 
     [Fact]
     public void FireTarget_control_with_an_address_is_unchanged()
     {
-        Assert.Equal(("0x1000", (string?)null, "0xC0"), InvokeParamDialog.FireTarget("0x1000", "Actor", "0xC0"));
+        Assert.Equal(("0x1000", (string?)null, "0xC0", (string?)null), InvokeParamDialog.FireTarget("0x1000", "Actor", "0xC0", "/Script/Engine.Actor"));
     }
 
     [Fact]
@@ -143,6 +144,7 @@ public class InvokeParamDialogTests
         // swapped variable or a helper lookup through).
         Assert.Contains("\"\", _dump, _engineState?.UEVersion ?? 0", consoleDialog, System.StringComparison.Ordinal);
         Assert.Contains("mode: Views.InvokeDialogMode.PipeInvoke", consoleDialog, System.StringComparison.Ordinal);
+        Assert.Contains("classPath: rowClassPath", consoleDialog, System.StringComparison.Ordinal);
         Assert.DoesNotContain("exactMatch: true, limit: 1)", src, System.StringComparison.Ordinal);
     }
 
@@ -151,8 +153,9 @@ public class InvokeParamDialogTests
     {
         var src = CodeOnly(System.IO.File.ReadAllText(
             NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/Views/InvokeParamDialog.cs")));
-        Assert.Contains("FireTarget(_instanceAddr, _className, _expectClassAddr)", src, System.StringComparison.Ordinal);
+        Assert.Contains("FireTarget(_instanceAddr, _className, _expectClassAddr, _classPath)", src, System.StringComparison.Ordinal);
         Assert.Contains("className: target.ClassName", src, System.StringComparison.Ordinal);
+        Assert.Contains("classPath: target.ClassPath", src, System.StringComparison.Ordinal);
         Assert.Contains("expectClassAddr: target.ExpectClassAddr", src, System.StringComparison.Ordinal);
         Assert.Contains("HeaderLines(result, _fireCount, byClassName: string.IsNullOrEmpty(_instanceAddr))", src,
             System.StringComparison.Ordinal);

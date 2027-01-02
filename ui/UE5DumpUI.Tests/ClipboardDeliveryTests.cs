@@ -152,7 +152,7 @@ public class ClipboardDeliveryTests
 ///
 /// <para>Each test copies once through an accepting clipboard (the control: the claim is still made when it is true),
 /// then again through one that refuses the write, and asks that the second line stop claiming the copy and say not to
-/// paste. Behavioural for the view models; the two code-built dialogs are pinned in source, as no unit test reaches
+/// paste. Behavioural for the view models; the code-built dialogs are pinned in source, as no unit test reaches
 /// a Window here.</para>
 /// </summary>
 public class ConvenienceCopyClaimTests : IDisposable
@@ -327,13 +327,14 @@ public class ConvenienceCopyClaimTests : IDisposable
     }
 
     /// <summary>
-    /// The two code-built dialogs. Their Copy button shows a green "Copied: X", so the handler must bind the copy's
+    /// The code-built dialogs. Their Copy button shows a green "Copied: X", so the handler must bind the copy's
     /// result and keep a failure line for the refused write. Pinned in source because no unit test here can open a
     /// Window.
     /// </summary>
     [Theory]
     [InlineData("ui/UE5DumpUI/Views/FunctionPropsDialog.cs")]
     [InlineData("ui/UE5DumpUI/Views/PropertyXrefDialog.cs")]
+    [InlineData("ui/UE5DumpUI/Views/FunctionScriptDialog.cs")]
     public void Dialog_CopyButton_ClaimsOnlyACopyThatArrived(string relative)
     {
         var source = File.ReadAllText(NumericInputCoercionTests.RepoFile(relative)).Replace("\r\n", "\n");

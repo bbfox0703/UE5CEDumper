@@ -260,6 +260,29 @@ public class DumpServiceTests
         Assert.Equal("0xC100", lastReq!["expect_class_addr"]?.GetValue<string>());
     }
 
+    // [INVOKE-CLASS-PATH-2027-01-01] The path goes with the name: an older DLL reads the name alone.
+    [Theory]
+    [InlineData("/Game/A.BP_Cheats_C", "/Game/A.BP_Cheats_C")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public async Task InvokeFunctionAsync_ClassPath_IsSentWithTheName(string? path, string? sent)
+    {
+        JsonObject? lastReq = null;
+        _pipe.SetHandler(req =>
+        {
+            if (req["cmd"]?.GetValue<string>() == "invoke_function")
+                lastReq = req;
+            return new JsonObject { ["ok"] = true, ["result"] = 0 };
+        });
+
+        await CreateService().InvokeFunctionAsync("Heal", className: "BP_Cheats_C", classPath: path,
+            ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal("BP_Cheats_C", lastReq!["class_name"]?.GetValue<string>());
+        Assert.Equal(sent, lastReq["class_path"]?.GetValue<string>());
+        Assert.Equal(sent != null, lastReq.ContainsKey("class_path"));
+    }
+
     // [LEAD-CONSOLE-PIN-EXPECT-CLASS] The reply names the class the DLL read at the address it used, so a caller that
     // keeps the address can send that class back with it.
     [Fact]
@@ -1546,6 +1569,30 @@ public class DumpServiceTests
         Assert.False(result.Found);
         Assert.Equal("", result.Address);
         Assert.False(result.GameInstanceOk);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // a DLL older than the option: it answers the name test and does not say "derived"
+    public async Task FindInstancesDerivedFrom_AsksByDerivation_AndSaysWhetherItWasAnswered(bool knows)
+    {
+        JsonObject? sent = null;
+        _pipe.SetHandler(req =>
+        {
+            sent = (JsonObject)req.DeepClone();
+            var res = new JsonObject
+            {
+                ["ok"] = true, ["truncated"] = true,
+                ["instances"] = new JsonArray(new JsonObject { ["addr"] = "0x10", ["name"] = "Hero_1", ["class"] = "BP_Hero_C" }),
+            };
+            if (knows) res["derived"] = true;
+            return res;
+        });
+
+        var r = await CreateService().FindInstancesDerivedFromAsync("Character", 7, TestContext.Current.CancellationToken);
+
+        Assert.Equal(("find_instances", "Character", true, 7), ((string?)sent!["cmd"], (string?)sent["class_name"], (bool?)sent["derived"], (int?)sent["limit"]));
+        Assert.Equal((knows, true, "BP_Hero_C"), (r.Derived, r.Truncated, Assert.Single(r.Instances).ClassName));
     }
 
     [Fact]

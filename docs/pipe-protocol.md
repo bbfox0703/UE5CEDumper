@@ -9,7 +9,7 @@ Format: JSON, newline-delimited (one message per `\n`)
 
 Direction: bidirectional — Request/Response + push Events (a watch's events go out with the watching connection's
 next reply since [PIPE-PER-PROCESS-2026-11-06] Stage C; see Push Events)
-Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
+Total commands: **109** — a DERIVED number, regenerate it, never hand-edit:
 `grep -c 'constexpr const char\* CMD' dll/src/Renge.h`. (It read 31 from build ~547 until
 2026-08-05, i.e. it was wrong by a factor of three for most of this project's life.)
 
@@ -159,6 +159,10 @@ Full contracts: [set_ue_version_override](pipe-commands.md#set_ue_version_overri
 // The properties one UFunction reads or writes: from its bytecode (script function) or by disassembling its
 // native code (heuristic).
 { "id": 20, "cmd": "walk_function_props", "func_addr": "0x1B2C3D40" }
+
+// A Blueprint function's bytecode, one statement a line: its text, its jump target, the functions it calls, and in an
+// event graph the events it can be reached from.
+{ "id": 20, "cmd": "walk_function_script", "func_addr": "0x1B2C3D40", "first": 0, "limit": 5000 }
 
 // A native UFunction's code entry (UFunction::Func), for CE's disassembler; func_addr is echoed as sent.
 { "id": 20, "cmd": "get_function_code_addr", "func_addr": "0x1B2C3D40" }
@@ -429,7 +433,7 @@ A session is the **connection's that began it** ([PIPE-PER-PROCESS-2026-11-06] S
 // First Scan — open a new session, return enriched candidates.
 // data_type: Int8/Int16/Int32/Int64/UInt8/UInt16/UInt32/UInt64/Float/Double/Bool
 //          | FString/FName/FText           (Phase 2A — case-insensitive default)
-//          | FVector/FRotator/FTransform   (Phase 2B — FTransform reserved, 0 hits pending Translation offset)
+//          | FVector/FRotator/FTransform   (Phase 2B — FTransform reserved, 0 hits; an FVector scan finds <Field>.Translation)
 // scan_type for numeric/vector: Exact/Bigger/Smaller/Between
 // scan_type for string:         Exact/Contains/StartsWith/EndsWith
 // value:    string-encoded target (e.g. "100", "3.14", "true", "Engine", "100,200,300" CSV for vectors)
@@ -1587,6 +1591,7 @@ partial, `actor_total` -1) and a level with no actor outered to it (`actor_total
   // all sit past the cap) still appears here and can be unticked to restore it.
   "class_histogram": [ { "class_name": "StaticMeshActor", "count": 8046 }, ... ],
   "class_distinct":  279        // true distinct matched-class count (>= histogram length)
+  // "derived": true            // only when the request had it: found by class derivation, not by name
 }
 ```
 
@@ -2345,6 +2350,11 @@ that path reports 0..-4 like a queued call. An `if_free` request never takes it 
                                    // class has is matched as part of a class name. Case-insensitive.
                                    // The same resolver as UE5_FindInstanceOfClass and the
                                    // mailbox's FIND_INSTANCE. [FINDINSTANCE-SUBSTRING-USERFACING]
+  "class_path": "/Game/A.BP_Player_C", // optional, with class_name (from build 3853): the class's full path as
+                                   // list_all_functions gives it. The object is then of the class at that
+                                   // path or a subclass, never of another class of the same name, and no
+                                   // partial name is tried. No class there: ok:false, "No class is loaded
+                                   // at …", nothing invoked. [INVOKE-CLASS-PATH-2027-01-01]
   "parms_size": 16,                // optional -- the DLL reads UFunction::ParmsSize
                                    // itself and uses the LARGER of the two. Omitting it
                                    // is safe as of build 3350; before that it defaulted
@@ -2678,7 +2688,7 @@ The nine `teleport_*` commands below, plus the mouse-cursor and movement-tuning 
 [pipe-commands.md](pipe-commands.md#59-teleport)). Non-zero `code` is still an
 `ok:true` response — the UI maps codes to user hints; `MakeError` is reserved
 for malformed requests. `tier`: 1 = engine invoke (clean), 2 = raw-write
-fallback (game may snap back). Codes (§8): 0 OK, -1 not-init, -2 no controller,
+fallback (game may snap back), 0 with code 0 = the game put the pawn back. Codes (§8): 0 OK, -1 not-init, -2 no controller,
 -3 no pawn, -4 reflection, -5 invoke-timeout, -6 empty marker, -7 map mismatch,
 -8 no hit, -9 no cursor, -10 write failed, -16 refused: the stored marker or the
 current pose (TP facing) came from a parent-relative read, nothing moved

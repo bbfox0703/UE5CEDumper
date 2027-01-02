@@ -71,6 +71,7 @@ typedef struct {
     uint8_t slot[64];
     int overrun;
     int status;
+    int second;         /* IP map entries for the second instruction of a CALL_ABS / JCC_ABS, folded away */
     char why[256];
 } VRES;
 
@@ -301,6 +302,32 @@ static void fail_reason(int v, uint8_t *t, int preExec, char *out, size_t outsz)
     snprintf(out, outsz, "unclassified");
 }
 
+/* A revision may map the second instruction of a rebuilt CALL (the JMP after it) or Jcc (its JMP [RIP]) as well. Those
+ * entries are for moving a suspended thread and say nothing about the code, so each one that is exactly right is taken
+ * out and counted. A wrong one stays, and validate() then reports the trampoline. */
+static void fold_second(int v, const uint8_t *t, VRES *r) {
+    TRAMPOLINE *ct = &r->ct;
+    UINT i, n = 1;
+    for (i = 1; i < ct->nIP; i++) {
+        const uint8_t po = ct->oldIPs[n - 1], pn = ct->newIPs[n - 1], o = ct->oldIPs[i], w = ct->newIPs[i];
+        const uint8_t *tb = r->slot + pn;
+        int second = 0;
+        if (w == pn + 6 && !memcmp(tb, "\xFF\x15\x02\x00\x00\x00\xEB\x08", 8)) {
+            hde64s hs;
+            second = o == po + V[v].hde(t + po, &hs);
+        } else if (w == pn + 2 && (tb[0] & 0xF0) == 0x70 && tb[1] == 0x0E && !memcmp(tb + 2, "\xFF\x25\x00\x00\x00\x00", 6)) {
+            second = o == po;
+        }
+        if (second) { r->second++; continue; }
+        ct->oldIPs[n] = o;
+        ct->newIPs[n] = w;
+        n++;
+    }
+    if (ct->nIP == 0) return;
+    for (i = n; i < ARRAYSIZE(ct->oldIPs); i++) ct->oldIPs[i] = ct->newIPs[i] = 0;
+    ct->nIP = n;
+}
+
 static void run_version(int v, uint8_t *t, int preExec, VRES *r) {
     int k;
     memset(r, 0, sizeof *r);
@@ -316,6 +343,7 @@ static void run_version(int v, uint8_t *t, int preExec, VRES *r) {
         r->status = ST_FAIL;
         fail_reason(v, t, preExec, r->why, sizeof r->why);
     } else {
+        fold_second(v, t, r);
         r->status = validate(v, t, r);
         if (r->overrun) { r->status = ST_CORRUPT_SEM; snprintf(r->why, sizeof r->why, "wrote outside its 64-byte slot"); }
     }
@@ -420,6 +448,7 @@ static const CTRL CTRLS[] = {
     {"control: endbr64 (F3 0F 1E FA)", 4, {0xF3, 0x0F, 0x1E, 0xFA}},
     {"control: mov rax,[rip+d32] (48 8B 05)", 7, {0x48, 0x8B, 0x05, 0x10, 0x20, 0x30, 0x00}},
     {"control: jmp rel32 (E9)", 5, {0xE9, 0x10, 0x20, 0x30, 0x00}},
+    {"control: call rel32 (E8)", 5, {0xE8, 0x10, 0x20, 0x30, 0x00}},
     {"control: jz rel32 (0F 84)", 6, {0x0F, 0x84, 0x10, 0x20, 0x30, 0x00}},
 };
 
@@ -460,12 +489,12 @@ static int selftest(void) {
         code[CTRLS[c].len + 6] = 0xC3;
         t = place(pre, code, 1);
         for (v = 0; v < 2; v++) { t = place(pre, code, 1); run_version(v, t, 1, &r[v]); }
-        if (!same_result(&r[0], &r[1])) changed++;
+        if (!same_result(&r[0], &r[1]) || r[0].second != r[1].second) changed++;
         printf("%-58s", CTRLS[c].name);
         for (v = 0; v < 2; v++) {
             char ip[96];
             ips(&r[v], ip, sizeof ip);
-            printf(" | %s %-11s %s %s", V[v].name, ST_NAME[r[v].status], ip, r[v].why);
+            printf(" | %s %-11s %s second=%d %s", V[v].name, ST_NAME[r[v].status], ip, r[v].second, r[v].why);
         }
         printf("\n");
         for (v = 0; v < 2; v++) {
@@ -486,6 +515,7 @@ static int selftest(void) {
 #define MAXKIND 16
 static unsigned long long g_cnt[MAXKIND][C_N], g_st[MAXKIND][2][4], g_diffz[MAXKIND][2], g_total[MAXKIND];
 static unsigned long long g_samecorrupt[MAXKIND];
+static unsigned long long g_second[MAXKIND][2];
 static unsigned long long g_falsch[MAXKIND][3][3]; /* [falsch verdict][0 OK, 1 corrupt, 2 refused] */
 static const char *F_NAME[] = {"safe", "refuses", "unsafe"};
 static unsigned long long g_falschflag[MAXKIND];
@@ -512,6 +542,7 @@ static int run_file(const char *in, const char *det, const char *sum) {
         g_total[kd]++;
         g_cnt[kd][cat]++;
         for (v = 0; v < 2; v++) g_st[kd][v][r[v].status]++;
+        for (v = 0; v < 2; v++) if (r[v].second) g_second[kd][v]++;
         if (cat == C_DIFF) for (v = 0; v < 2; v++) if (r[v].status == ST_OK) g_diffz[kd][v]++;
         if (cat == C_SAME && r[0].status != ST_OK) g_samecorrupt[kd]++;
         fv = falsch_check(rec.code, 64, (uint64_t)t, fwhy, sizeof fwhy);
@@ -546,6 +577,7 @@ static int run_file(const char *in, const char *det, const char *sum) {
                 g_diffz[k][1], g_samecorrupt[k]);
         for (c = 0; c < 9; c++)
             fprintf(fs, " falsch_%s_%s=%llu", F_NAME[c / 3], N_NAME[c % 3], g_falsch[k][c / 3][c % 3]);
+        fprintf(fs, " old_second_ip=%llu new_second_ip=%llu", g_second[k][0], g_second[k][1]);
         fprintf(fs, " falsch_flagged=%llu\n", g_falschflag[k]);
     }
     fclose(fs);

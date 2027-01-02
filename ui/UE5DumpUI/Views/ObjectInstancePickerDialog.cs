@@ -22,10 +22,10 @@ namespace UE5DumpUI.Views;
 ///
 /// Mechanics:
 /// <list type="bullet">
-/// <item>Auto-runs <c>FindInstancesAsync(expectedClassName, exactMatch:false)</c>
-///     on open — substring match catches subclasses of the expected base
-///     (which is what an ObjectProperty parameter genuinely accepts).</item>
-/// <item>User can edit the class filter + toggle exact-match + refresh.</item>
+/// <item>Searches on open for the live objects of the expected class or of one derived from
+///     it, which is what an object parameter accepts. [INVOKE-PICKER-DERIVED]</item>
+/// <item>User can edit the class filter + toggle exact-match + refresh. A filter that is no
+///     class with a live object is searched for in the class names, and the status says so.</item>
 /// <item>Double-click a row OR click "Use selected" → <c>Close(addressHex)</c>.</item>
 /// <item>Cancel → <c>Close(null)</c>.</item>
 /// </list>
@@ -243,7 +243,7 @@ public sealed class ObjectInstancePickerDialog : ManagedDialogWindow
         });
         _grid.WireSortComparers(PickerSortComparers);
         _grid.SelectionChanged += (_, _) => _btnUse.IsEnabled = _grid.SelectedItem is InstanceResult;
-        _grid.DoubleTapped += OnGridDoubleTapped;
+        _grid.OnRowDoubleTapped(UseSelected);   // the primary "this one" gesture, as in the panels
 
         root.Children.Add(_grid);
 
@@ -273,18 +273,32 @@ public sealed class ObjectInstancePickerDialog : ManagedDialogWindow
         try
         {
             var exact = _exactBox.IsChecked == true;
-            var res = await _dump.FindInstancesAsync(cls, exactMatch: exact);
+            FindInstancesResult res;
+            if (exact)
+                res = await _dump.FindInstancesAsync(cls, exactMatch: true, limit: Constants.InstancePickerRows);
+            else
+            {
+                res = await _dump.FindInstancesDerivedFromAsync(cls);
+                // Part of a name typed by the user. Never for the parameter's own class: what merely has its name inside
+                // another one is of another type, and the answer there is that nothing of it is alive.
+                if (res.Derived && res.Instances.Count == 0 && !res.Aborted
+                    && !string.Equals(cls, _expectedClassName, StringComparison.OrdinalIgnoreCase))
+                    res = await _dump.FindInstancesAsync(cls, limit: Constants.InstancePickerRows);
+            }
             _grid.ItemsSource = res.Instances;
 
-            // Status line: tells the user how many we got, and the diagnostic
-            // counts from the DLL (scanned / non-null / named) — same info
-            // the InstanceFinderPanel surfaces, so users get a consistent
-            // feel for "is the game even alive right now".
-            _statusLabel.Text = $"{res.Instances.Count} instance(s) — "
-                              + $"scanned {res.Scanned:N0}, non-null {res.NonNull:N0}, named {res.Named:N0}"
-                              + (exact ? " (exact match)" : " (substring match — catches subclasses)");
+            int n = res.Instances.Count;
+            bool byName = !exact && !res.Derived;
+            _statusLabel.Text =
+                (exact ? Res.Format("str.InstancePicker.Exact", n, cls, res.Scanned)
+                 : byName ? Res.Format("str.InstancePicker.ByName", n, cls)
+                 : n == 0 && !res.Aborted ? Res.Format("str.InstancePicker.NoneAlive", cls)
+                 : Res.Format("str.InstancePicker.Derived", n, cls, res.Scanned))
+                + (res.Aborted ? PartialResultNotice.Cancelled()
+                   : res.Truncated ? PartialResultNotice.RowCap(n, "objects", "narrow the class filter") : "");
+            // Green says "every object that fits": not part of them, and not objects that may be of another type.
             _statusLabel.Foreground = new SolidColorBrush(Color.Parse(
-                res.Instances.Count > 0 ? "#4EC9B0" : "#D4D4D4"));
+                res.Aborted || res.Truncated || (byName && n > 0) ? "#CCA700" : n > 0 ? "#4EC9B0" : "#D4D4D4"));
         }
         catch (Exception ex)
         {
@@ -299,16 +313,10 @@ public sealed class ObjectInstancePickerDialog : ManagedDialogWindow
         }
     }
 
-    private void OnUseClicked(object? sender, RoutedEventArgs e)
-    {
-        if (_grid.SelectedItem is InstanceResult ir && !string.IsNullOrEmpty(ir.Address))
-            Close(ir.Address);
-    }
+    private void OnUseClicked(object? sender, RoutedEventArgs e) => UseSelected();
 
-    private void OnGridDoubleTapped(object? sender, TappedEventArgs e)
+    private void UseSelected()
     {
-        // Mirrors the LiveWalker / InstanceFinder UX: double-click is the
-        // primary "this one" gesture, distinct from single-click selection.
         if (_grid.SelectedItem is InstanceResult ir && !string.IsNullOrEmpty(ir.Address))
             Close(ir.Address);
     }

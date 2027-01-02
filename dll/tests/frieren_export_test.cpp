@@ -1473,6 +1473,9 @@ int main() {
         check("CALL.02 the first call finds the slot and hooks it, then queues", UE5_CallProcessEventEx(hero, fnJump, 0x77, 16) == 0
               && g_enqueued.size() == 1 && g_enqueued[0].inst == hero && g_enqueued[0].func == fnJump && g_enqueued[0].params == 0x77
               && g_enqueued[0].size == 16 && !g_enqueued[0].drop && UE5_IsGameThreadHookActive(), num(static_cast<double>(g_enqueued.size())));
+        check("CALL.02 the one for a caller that reports a timeout as nothing done asks for a request that never runs late",
+              UE5_CallProcessEventOrDrop(hero, fnJump, 0x77, 16) == 0 && g_enqueued.size() == 2 && g_enqueued[1].drop
+              && g_enqueued[1].inst == hero && g_enqueued[1].size == 16);
         check("CALL.03 the queue's answer comes back; the 3-argument export copies nothing", [&] {
             g_onEnqueue = [](const Enqueued&, std::shared_future<int32_t>*) { return -5; };
             const bool r = UE5_CallProcessEvent(hero, fnJump, 0x77) == -5 && g_enqueued.back().size == 0;

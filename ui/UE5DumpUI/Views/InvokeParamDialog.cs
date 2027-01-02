@@ -63,6 +63,9 @@ public sealed class InvokeParamDialog : Window
     /// targets <see cref="_instanceAddr"/>: the dialog stays open across FIREs, and the DLL refuses when the object there
     /// is of another class by then (freed, its slot reused). Null = no check; a FIRE by class name sends none.</summary>
     private readonly string? _expectClassAddr;
+    /// <summary>[INVOKE-CLASS-PATH-2027-01-01] The path of the class a FIRE by class name means: a short name can be two
+    /// loaded classes'. Null = not known.</summary>
+    private readonly string? _classPath;
     private readonly IDumpService _dump;
     private readonly IAobMakerBridge? _aobMaker;
     private readonly IPlatformService? _platform;
@@ -102,8 +105,10 @@ public sealed class InvokeParamDialog : Window
         IAobMakerBridge? aobMaker = null,
         IPlatformService? platform = null,
         InvokeDialogMode mode = InvokeDialogMode.PipeInvoke,
-        string? expectClassAddr = null)
+        string? expectClassAddr = null,
+        string? classPath = null)
     {
+        _classPath = string.IsNullOrEmpty(classPath) ? null : classPath;
         _expectClassAddr = string.IsNullOrEmpty(expectClassAddr) ? null : expectClassAddr;
         _inputParams = inputParams;
         _allParams = allParams;
@@ -697,7 +702,7 @@ public sealed class InvokeParamDialog : Window
             }
 
             // Execute via pipe
-            var target = FireTarget(_instanceAddr, _className, _expectClassAddr);
+            var target = FireTarget(_instanceAddr, _className, _expectClassAddr, _classPath);
             var result = await _dump.InvokeFunctionAsync(
                 _funcName,
                 instanceAddr: target.InstanceAddr,
@@ -705,7 +710,8 @@ public sealed class InvokeParamDialog : Window
                 parmsSize: _parmsSize,
                 paramsHex: paramsHex,
                 stringParams: stringParams.Count > 0 ? stringParams : null,
-                expectClassAddr: target.ExpectClassAddr);
+                expectClassAddr: target.ExpectClassAddr,
+                classPath: target.ClassPath);
 
             // Display results
             ShowResult(result);
@@ -733,9 +739,9 @@ public sealed class InvokeParamDialog : Window
     /// check then: the DLL applies expect_class_addr to the object it picks too, and as an equality test it would refuse
     /// a subclass object (a Blueprint's _C) or a partial-name pick the resolver legitimately chose; with no kept address
     /// there is nothing for it to protect. One opened on an object sends that address and its class check.</summary>
-    internal static (string? InstanceAddr, string? ClassName, string? ExpectClassAddr) FireTarget(
-        string instanceAddr, string className, string? expectClassAddr)
-        => string.IsNullOrEmpty(instanceAddr) ? (null, className, null) : (instanceAddr, null, expectClassAddr);
+    internal static (string? InstanceAddr, string? ClassName, string? ExpectClassAddr, string? ClassPath) FireTarget(
+        string instanceAddr, string className, string? expectClassAddr, string? classPath)
+        => string.IsNullOrEmpty(instanceAddr) ? (null, className, null, classPath) : (instanceAddr, null, expectClassAddr, null);
 
     /// <summary>[MAINWINDOW-INVOKE-LIMIT1-CDO] The header lines for a FIRE sent by class name: the outcome names the object
     /// the DLL picked, with the Console's note (the class-default, template and Debug Camera warnings fold into it, so

@@ -773,8 +773,8 @@ public static class CeXmlExportService
         {
             if (f.TypeName is not ("StructProperty" or "OptionalProperty")) continue;
             if (string.IsNullOrEmpty(f.StructDataAddr)) continue;
-            if (!resolvedStructs.TryGetValue(f.StructDataAddr, out var sub)) continue;
-            if (!visited.Add("S:" + f.StructDataAddr)) continue;
+            if (!TryGetResolvedStruct(resolvedStructs, f.StructDataAddr, f.StructClassAddr, out var sub)) continue;
+            if (!visited.Add("S:" + StructCacheKey(f.StructDataAddr, f.StructClassAddr))) continue;
             await ResolveDrilldownRecAsync(dump, sub, resolvedStructs, resolvedInstances,
                 depth, arrayLimit, visited, onWalk, lean, ct);
         }
@@ -810,8 +810,8 @@ public static class CeXmlExportService
                 onWalk?.Invoke();
                 foreach (var sv in structVals)
                 {
-                    if (!resolvedStructs.TryGetValue(sv.StructDataAddr, out var sub)) continue;
-                    if (!visited.Add("S:" + sv.StructDataAddr)) continue;
+                    if (!TryGetResolvedStruct(resolvedStructs, sv.StructDataAddr, sv.StructClassAddr, out var sub)) continue;
+                    if (!visited.Add("S:" + StructCacheKey(sv.StructDataAddr, sv.StructClassAddr))) continue;
                     await ResolveDrilldownRecAsync(dump, sub, resolvedStructs, resolvedInstances,
                         depth - 1, arrayLimit, visited, onWalk, lean, ct);
                 }
@@ -1045,6 +1045,34 @@ public static class CeXmlExportService
     private static string StructCacheKey(string addr, string? classAddr)
         => addr + "|" + (classAddr ?? "");
 
+    /// <summary>[REVIEW-3853-2027-01-01] A resolved struct's rows and the class it was walked as.</summary>
+    private sealed class ResolvedStructRows(string classAddr) : List<LiveFieldValue>
+    {
+        public string ClassAddr { get; } = classAddr;
+
+        /// <summary>[CSX-EMPTY-STRUCT-ROW-2027-01-01] The member structs that gave no row: nothing of them is reflected (an
+        /// opaque handle), or they lie past the depth limit. Each is a StructProperty with no address, so an export can
+        /// list its bytes.</summary>
+        public List<LiveFieldValue> Opaque { get; } = new();
+    }
+
+    /// <summary>The <see cref="ResolvedStructRows.Opaque"/> members of a struct's resolved rows.</summary>
+    internal static IReadOnlyList<LiveFieldValue> OpaqueMembers(List<LiveFieldValue> rows)
+        => rows is ResolvedStructRows resolved ? resolved.Opaque : [];
+
+    /// <summary>[REVIEW-3853-2027-01-01] The rows of the struct of class <paramref name="classAddr"/> at
+    /// <paramref name="addr"/>. A struct and its own first member struct share an address, so the second of the two to be
+    /// resolved is kept under its class as well, and neither is taken for the other.</summary>
+    internal static bool TryGetResolvedStruct(
+        Dictionary<string, List<LiveFieldValue>> resolved, string addr, string? classAddr,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out List<LiveFieldValue>? rows)
+    {
+        if (!resolved.TryGetValue(addr, out rows)) return false;
+        if (string.IsNullOrEmpty(classAddr) || rows is not ResolvedStructRows { ClassAddr: var at }
+            || string.Equals(at, classAddr, StringComparison.OrdinalIgnoreCase)) return true;
+        return resolved.TryGetValue(StructCacheKey(addr, classAddr), out rows);
+    }
+
     /// <summary>Does this field recurse in <see cref="ResolveStructRecursiveAsync"/>?
     /// One predicate, so the prefetch fetches EXACTLY the set the emit pass asks
     /// for. A mismatch is harmless (a superset wastes a walk, a subset falls back
@@ -1153,7 +1181,7 @@ public static class CeXmlExportService
                                && !string.IsNullOrEmpty(field.StructClassAddr)
                                && !string.IsNullOrEmpty(field.StructDataAddr)
                                && field.StructDataAddr != "0x0"
-                               && !resolved.ContainsKey(field.StructDataAddr);
+                               && !TryGetResolvedStruct(resolved, field.StructDataAddr, field.StructClassAddr, out _);
             if (isStructRoot) roots.Add((field.StructDataAddr, field.StructClassAddr));
         }
         var prefetch = roots.Count > 0
@@ -1176,9 +1204,9 @@ public static class CeXmlExportService
                 || string.IsNullOrEmpty(field.StructDataAddr)
                 || field.StructDataAddr == "0x0")
                 continue;
-            if (resolved.ContainsKey(field.StructDataAddr)) continue;
+            if (TryGetResolvedStruct(resolved, field.StructDataAddr, field.StructClassAddr, out _)) continue;
 
-            var subResolved = new List<LiveFieldValue>();
+            var subResolved = new ResolvedStructRows(field.StructClassAddr);
             try
             {
                 await ResolveStructRecursiveAsync(dump, field.StructDataAddr, field.StructClassAddr,
@@ -1192,7 +1220,8 @@ public static class CeXmlExportService
             }
 
             if (subResolved.Count > 0)
-                resolved[field.StructDataAddr] = subResolved;
+                resolved[resolved.ContainsKey(field.StructDataAddr)
+                    ? StructCacheKey(field.StructDataAddr, field.StructClassAddr) : field.StructDataAddr] = subResolved;
         }
     }
 
@@ -1230,8 +1259,12 @@ public static class CeXmlExportService
                 && f.StructDataAddr != "0x0")
             {
                 // Nested struct — recurse and flatten into the same list
+                var opaque = (output as ResolvedStructRows)?.Opaque;
+                int hadOpaque = opaque?.Count ?? 0;
                 await ResolveStructRecursiveAsync(dump, f.StructDataAddr, f.StructClassAddr,
                     displayName, absOffset, output, depth + 1, arrayLimit, lean, ct, prefetch, said);
+                if (opaque != null && output.Count == had && opaque.Count == hadOpaque)
+                    opaque.Add(new LiveFieldValue { Name = displayName, TypeName = "StructProperty", Offset = absOffset, Size = f.Size });
             }
             else if (f.IsPointerNavigation)
             {
@@ -2477,7 +2510,7 @@ public static class CeXmlExportService
             if (field.TypeName == "StructProperty"
                 && resolvedStructs != null
                 && !string.IsNullOrEmpty(field.StructDataAddr)
-                && resolvedStructs.TryGetValue(field.StructDataAddr, out var structChildren)
+                && TryGetResolvedStruct(resolvedStructs, field.StructDataAddr, field.StructClassAddr, out var structChildren)
                 && structChildren.Count > 0)
             {
                 // Flatten (opt-in): collapse a struct ONE level — its children become sibling
@@ -2547,7 +2580,7 @@ public static class CeXmlExportService
             {
                 if (resolvedStructs != null
                     && !string.IsNullOrEmpty(field.StructDataAddr)
-                    && resolvedStructs.TryGetValue(field.StructDataAddr, out var optStructChildren)
+                    && TryGetResolvedStruct(resolvedStructs, field.StructDataAddr, field.StructClassAddr, out var optStructChildren)
                     && optStructChildren.Count > 0)
                 {
                     EmitResolvedStruct(sb, indent, field, optStructChildren);

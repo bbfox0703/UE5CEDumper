@@ -17,6 +17,7 @@
 #include "Ubel.h"
 #include "Genau.h"
 #include "Denken.h"
+#include "Phrase.h"
 #include "Tot.h"
 #include "Lineal.h"   // UE5.7+ packed FUObjectItem reconstruction (Reconstruct + consts)
 #include "Orden.h"    // Multi-value group scan: source-agnostic SDR matcher (MatchGroup)
@@ -2305,6 +2306,7 @@ struct InstanceWalk {
     bool partialFallback;      // a name no deriving object answers to is matched as part of a class name
     bool preferExact = false;  // a live object of the named class itself before a subclass's met first
     bool skipGarbage = false;  // pass over a destroyed object GC has not collected yet
+    uintptr_t rootClass = 0;   // the class meant, by address; 0 = by name [INVOKE-CLASS-PATH-2027-01-01]
 };
 
 // [LOG-NOISE-CDO-POLL] 2026-12-11 Some callers ask the same question on every UI poll (the Debug Camera state read
@@ -2322,7 +2324,7 @@ constexpr int kAnswerSubclassOnly = -1;
 // `level` when the answer is new for this caller and question, Sein::Debug when it repeats the last one. Records it.
 static PickLogFn PickLogLevel(PickLogFn level, const InstanceWalk& how, const std::string& className, int answer,
                               uintptr_t obj) {
-    std::string key = std::string(how.who) + '\x1f' + className + '\x1f' + how.skipOuterOf;
+    std::string key = std::string(how.who) + '\x1f' + className + '\x1f' + how.skipOuterOf + '\x1f' + std::to_string(how.rootClass);
     std::lock_guard<std::mutex> lk(s_pickAnswerMu);
     const auto it = s_lastPickAnswer.find(key);
     if (it != s_lastPickAnswer.end()) {
@@ -2353,6 +2355,9 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
     if (className.empty()) return r;
     const std::string lowerQuery = LowerAscii(className);
     const std::string lowerSkip  = LowerAscii(how.skipOuterOf);
+    const auto isQueryClass = [&](uintptr_t c, const std::string& lowerName) {
+        return how.rootClass ? c == how.rootClass : lowerName == lowerQuery;
+    };
 
     // Per distinct UClass, one super-chain walk (bounded like ClassChainMatchesLower): does it derive from the query,
     // and was a class named `skipOuterOf` met strictly BEFORE the query's own level -- an object that IS such a class,
@@ -2368,7 +2373,7 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
         uintptr_t c = cls;
         for (int guard = 0; c && guard < 64; ++guard) {
             const std::string n = LowerAscii(Ubel::GetName(c));
-            if (n == lowerQuery) { v.derives = true; v.viaSkip = metSkip; v.exact = guard == 0; break; }
+            if (isQueryClass(c, n)) { v.derives = true; v.viaSkip = metSkip; v.exact = guard == 0; break; }
             if (!lowerSkip.empty() && n == lowerSkip) metSkip = true;
             uintptr_t super = 0;
             if (!Macht::ReadSafe(c + static_cast<uintptr_t>(DynOff::USTRUCT_SUPER), super) || !super || super == c)
@@ -2487,7 +2492,7 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
         if (isTemplate) {
             // A subclass's CDO derives too, and so does another class's default subobject; only the named class's own
             // default object may stand in.
-            if (isCdo && !cdo && LowerAscii(Ubel::GetName(cls)) == lowerQuery) { cdo = obj; cdoCls = cls; }
+            if (isCdo && !cdo && isQueryClass(cls, LowerAscii(Ubel::GetName(cls)))) { cdo = obj; cdoCls = cls; }
             continue;
         }
         // [MAINWINDOW-NAVIGATE-EXACT-NAME] [INVOKE-PICK-GARBAGE] A destroyed object stays in GObjects until the next
@@ -2640,6 +2645,13 @@ UserInstance ResolveUserInstance(const std::string& className) {
                                                     /*preferExact=*/false, /*skipGarbage=*/true });
 }
 
+UserInstance ResolveUserInstanceOf(uintptr_t classAddr) {
+    if (!classAddr) return {};
+    return WalkForInstance(Ubel::GetName(classAddr), InstanceWalk{ "ResolveUserInstanceOf", Grimoire::AURA_USERPICK_DCC_CLASS,
+                                                                   true, /*partialFallback=*/false, /*preferExact=*/false,
+                                                                   /*skipGarbage=*/true, classAddr });
+}
+
 UserInstance FindLiveInstanceOf(const std::string& className) {
     return WalkForInstance(className, InstanceWalk{ "FindLiveInstanceOf", Grimoire::AURA_USERPICK_DCC_CLASS, true,
                                                     /*partialFallback=*/false, /*preferExact=*/true,
@@ -2678,10 +2690,10 @@ LocalPcScan ScanForLocalPlayerController() {
     return out;
 }
 
-uintptr_t FindClassByPath(const std::string& classPath) {
+uintptr_t FindClassByPath(const std::string& classPath, bool* aborted) {
     // [SEETHRU-PROBE-SUBSTRING] FindByFullName, not FindByNameOrPath: that one falls back to a bare-FName match,
     // and a class the caller named by package must not be answered by whatever else shares its leaf name.
-    const uintptr_t obj = FindByFullName(classPath);
+    const uintptr_t obj = FindByFullName(classPath, aborted);
     if (!obj) {
         Sein::Warn("PIPE:find", "FindClassByPath '%s': nothing at that path", classPath.c_str());
         return 0;
@@ -7125,16 +7137,44 @@ AllFunctionsResult EnumerateAllFunctions(bool gameOnly, int maxEntries) {
     return result;
 }
 
+// A function's bytecode, UStruct::Script { Data*, Num, Max }.
+enum class ScriptRead {
+    None,         // no bytecode: an empty header
+    BadHeader,    // one that did not read or cannot be right: a wrong USTRUCT_SCRIPT, or an object that is gone
+    Unreadable,   // a plausible header whose buffer did not read: a freed one, or a wrong USTRUCT_SCRIPT
+    Read,
+};
+// `out` is as long as the header says, for the last two.
+static ScriptRead ReadScript(uintptr_t funcAddr, std::vector<uint8_t>& out) {
+    uintptr_t data = 0;
+    int32_t num = 0;
+    if (!Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT, data)
+        || !Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT + 0x08, num)) return ScriptRead::BadHeader;
+    if (num == 0) return ScriptRead::None;
+    if (!data || num < 0 || num > (1 << 22)) return ScriptRead::BadHeader;
+    out.resize(static_cast<size_t>(num));
+    return Macht::ReadBytesSafe(data, out.data(), out.size()) ? ScriptRead::Read : ScriptRead::Unreadable;
+}
+
+// A name in the bytecode (FScriptName: the index, the index it is shown with, the number), as the engine shows it.
+static std::string ScriptNameText(const uint8_t* scriptName) {
+    int32_t index = 0, shown = 0, number = 0;
+    memcpy(&index, scriptName, 4);
+    memcpy(&shown, scriptName + 4, 4);
+    memcpy(&number, scriptName + 8, 4);
+    return Serie::GetString(Serie::TextIndex(index, shown), number);
+}
+
 // --- Blueprint ubergraph entry-offset table ---
 //
 // Every BP event compiles into the single ExecuteUbergraph_<BP> function; each
 // event's stub UFunction calls it with an int "entry offset" into the bytecode:
 //   EX_(Local)FinalFunction <ExecuteUbergraph* 8B> EX_IntConst <entryOffset 4B> ...
-// We anchor on the ubergraph function's ADDRESS (zero false positives), verify
-// the preceding opcode is EX_LocalFinalFunction(0x46)/EX_FinalFunction(0x1C) and
-// the following byte is EX_IntConst(0x1D), then read the entry offset. Returns
-// (entryOffset, eventName) sorted ascending so the caller can attribute a
-// reference at byte P to the event whose entry offset is the largest <= P.
+// or, in a UE 4.18 game, by the function's name:
+//   EX_(Local)VirtualFunction <FScriptName 12B> EX_IntConst <entryOffset 4B> ...
+// We anchor on the ubergraph function's ADDRESS or NAME and verify the opcode before it
+// and the EX_IntConst after it, then read the entry offset. Returns (entryOffset, eventName)
+// sorted ascending.
 static std::vector<std::pair<int32_t, std::string>>
 BuildUbergraphEntryTable(uintptr_t classAddr, uintptr_t ubergraphAddr) {
     std::vector<std::pair<int32_t, std::string>> table;
@@ -7142,30 +7182,33 @@ BuildUbergraphEntryTable(uintptr_t classAddr, uintptr_t ubergraphAddr) {
 
     uint8_t anchor[8];
     memcpy(anchor, &ubergraphAddr, sizeof(anchor));
+    const std::string graphName = Ubel::GetName(ubergraphAddr);
+    int32_t graphIndex = 0;
+    const bool named = !graphName.empty() && Macht::ReadSafe(ubergraphAddr + Grimoire::OFF_UOBJECT_NAME, graphIndex);
 
     std::vector<FunctionInfo> funcs = Ubel::WalkFunctions(classAddr);
     std::vector<uint8_t> buf;
     for (const auto& fi : funcs) {
         if (fi.address == ubergraphAddr) continue;  // skip the ubergraph itself
-
-        uintptr_t scriptData = 0; int32_t scriptNum = 0;
-        Macht::ReadSafe(fi.address + DynOff::USTRUCT_SCRIPT,        scriptData);
-        Macht::ReadSafe(fi.address + DynOff::USTRUCT_SCRIPT + 0x08, scriptNum);
-        if (!scriptData || scriptNum < 13 || scriptNum > (1 << 22)) continue;  // need op+ptr+int
-
-        buf.resize(static_cast<size_t>(scriptNum));
-        if (!Macht::ReadBytesSafe(scriptData, buf.data(), static_cast<size_t>(scriptNum)))
-            continue;
+        if (ReadScript(fi.address, buf) != ScriptRead::Read) continue;
+        const int32_t scriptNum = static_cast<int32_t>(buf.size());
 
         // p starts at 1 so buf[p-1] (the call opcode) is valid; need ptr(8) +
         // EX_IntConst(1) + int32(4) to follow.
         for (int32_t p = 1; p + 8 + 1 + 4 <= scriptNum; ++p) {
-            if (memcmp(buf.data() + p, anchor, 8) != 0) continue;
-            uint8_t op = buf[p - 1];
-            if (op != 0x46 && op != 0x1C) continue;   // EX_LocalFinalFunction / EX_FinalFunction
-            if (buf[p + 8] != 0x1D) continue;         // EX_IntConst
+            const uint8_t op = buf[p - 1];
+            int32_t arg = 0;   // where the call's first argument starts
+            if (op == Phrase::OpLocalFinalFunction || op == Phrase::OpFinalFunction) {
+                if (memcmp(buf.data() + p, anchor, 8) != 0) continue;
+                arg = p + 8;
+            } else if (named && (op == Phrase::OpLocalVirtualFunction || op == Phrase::OpVirtualFunction)) {
+                arg = p + Phrase::kScriptNameBytes;
+                if (arg + 1 + 4 > scriptNum || memcmp(buf.data() + p, &graphIndex, 4) != 0
+                    || ScriptNameText(buf.data() + p) != graphName) continue;
+            } else continue;
+            if (buf[arg] != Phrase::OpIntConst) continue;
             int32_t entryOffset = 0;
-            memcpy(&entryOffset, buf.data() + p + 9, 4);
+            memcpy(&entryOffset, buf.data() + arg + 1, 4);
             table.emplace_back(entryOffset, fi.name);
             break;  // one ubergraph entry per stub
         }
@@ -7176,6 +7219,37 @@ BuildUbergraphEntryTable(uintptr_t classAddr, uintptr_t ubergraphAddr) {
     return table;
 }
 
+// The events of an ubergraph that can get to any of these offsets in its bytecode, comma-joined. Followed along the
+// jumps from each event's entry when the script is decoded; else the event that starts nearest before an offset.
+static std::string EventsReaching(uintptr_t classAddr, uintptr_t ubergraphAddr, const std::vector<int32_t>& offsets) {
+    const auto table = BuildUbergraphEntryTable(classAddr, ubergraphAddr);
+    std::vector<uint8_t> buf;
+    if (table.empty() || ReadScript(ubergraphAddr, buf) != ScriptRead::Read) return "";
+    const Phrase::Script script = Phrase::Decode(std::move(buf), Phrase::Format::For(g_cachedUEVersion));
+
+    bool followed = script.Sound();
+    std::set<std::string> events;
+    for (const auto& [entry, name] : table) {
+        const std::vector<bool> reached = followed ? Phrase::Reached(script, entry) : std::vector<bool>();
+        if (reached.empty()) { followed = false; break; }
+        for (int32_t off : offsets)
+            if (const int32_t i = script.StatementHolding(off); i >= 0 && reached[i]) events.insert(name);
+    }
+    if (!followed) {
+        events.clear();
+        for (int32_t off : offsets) {
+            const std::string* best = nullptr;
+            for (const auto& e : table) {
+                if (e.first <= off) best = &e.second; else break;  // sorted ascending
+            }
+            if (best) events.insert(*best);
+        }
+    }
+    std::string joined;
+    for (const auto& e : events) joined += (joined.empty() ? "" : ", ") + e;
+    return joined;
+}
+
 // Read/write: is the FProperty reference at byte offset p (its pointer
 // position; the variable opcode sits at p-1) the DESTINATION of an assignment?
 // Detects the common direct forms (opcode values from UE EExprToken):
@@ -7183,7 +7257,7 @@ BuildUbergraphEntryTable(uintptr_t classAddr, uintptr_t ubergraphAddr) {
 //                                  [LetOp][varOp][ptr]
 //   EX_Let(0x0F)                   [0x0F][propptr 8B][varOp][ptr]
 //   EX_LetValueOnPersistentFrame(0x64)  [0x64][ptr]  (property read directly = dest)
-// Best-effort: a write whose LHS is wrapped (EX_Context / EX_StructMemberContext /
+// For a script Phrase could not decode. Best-effort: a write whose LHS is wrapped (EX_Context / EX_StructMemberContext /
 // EX_ArrayGetByRef — i.e. Other.Field = x, self.Struct.Member = x, Arr[i] = x) is
 // NOT detected and falls through as a read. The address-shape check on EX_Let's
 // property slot keeps false positives near zero.
@@ -7288,17 +7362,13 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
             if (Serie::GetString(clsNameIdx) != "Function") continue;
             tr.funcsScanned++;
 
-            // Read UStruct::Script { Data*, Num, Max }.
-            uintptr_t scriptData = 0; int32_t scriptNum = 0;
-            Macht::ReadSafe(obj + DynOff::USTRUCT_SCRIPT,        scriptData);
-            Macht::ReadSafe(obj + DynOff::USTRUCT_SCRIPT + 0x08, scriptNum);
-            if (!scriptData || scriptNum <= 0 || scriptNum > (1 << 22)) continue;  // sanity guard
+            const ScriptRead read = ReadScript(obj, buf);
+            if (read == ScriptRead::None || read == ScriptRead::BadHeader) continue;
             tr.funcsWithScript++;
+            if (read != ScriptRead::Read) continue;
+            const int32_t scriptNum = static_cast<int32_t>(buf.size());
 
-            // Bulk-read bytecode, byte-scan for the (UNALIGNED) pointer value.
-            buf.resize(static_cast<size_t>(scriptNum));
-            if (!Macht::ReadBytesSafe(scriptData, buf.data(), static_cast<size_t>(scriptNum)))
-                continue;
+            // Byte-scan for the (UNALIGNED) pointer value: it picks the functions worth decoding.
 
             offs.clear();
             int32_t writeCount = 0;
@@ -7319,6 +7389,24 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
             // Owning class = UFunction's Outer. Apply gameOnly on its path.
             uintptr_t owner = Ubel::GetOuter(obj);
             if (gameOnly && owner && IsEnginePackage(Ubel::GetFullName(owner))) continue;
+
+            // The bytes say that the pointer is in there; the statements, what is done with it.
+            const Phrase::Script script = Phrase::Decode(buf, Phrase::Format::For(g_cachedUEVersion));
+            if (script.Sound()) {
+                const auto named = std::find_if(script.nodes.begin(), script.nodes.end(),
+                                                [&](const Phrase::Node& n) { return n.ptr == propAddr; });
+                if (named == script.nodes.end()) continue;   // the same eight bytes across two operands
+                offs.clear();
+                writeCount = 0;
+                precByte = 0xFF;
+                for (const Phrase::PropertyUse& u : Phrase::PropertyUses(script)) {
+                    if (u.prop != propAddr) continue;
+                    if (offs.empty()) precByte = u.op;
+                    offs.push_back(u.at);
+                    if (u.write) writeCount++;
+                }
+                if (offs.empty()) offs.push_back(named->at);   // named, and not accessed: a call's result goes there
+            }
 
             std::string funcName = Ubel::GetName(obj);
 
@@ -7349,37 +7437,11 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
         out.stats.functionsWithScript += tr.funcsWithScript;
     }
 
-    // Attribute ubergraph hits to BP events (serial — the entry-table build
-    // walks sibling UFunctions). Cache per ubergraph address; several refs can
-    // share one. Attribution = the event whose entry offset is the largest <= P.
-    {
-        std::unordered_map<uintptr_t, std::vector<std::pair<int32_t, std::string>>> entryCache;
-        for (auto& x : out.xrefs) {
-            if (x.ubergraphOffsets.empty()) continue;
-            auto it = entryCache.find(x.funcAddr);
-            if (it == entryCache.end())
-                it = entryCache.emplace(
-                         x.funcAddr,
-                         BuildUbergraphEntryTable(x.ownerClassAddr, x.funcAddr)).first;
-            const auto& table = it->second;
-            if (!table.empty()) {
-                std::set<std::string> events;
-                for (int32_t off : x.ubergraphOffsets) {
-                    const std::string* best = nullptr;
-                    for (const auto& e : table) {
-                        if (e.first <= off) best = &e.second; else break;  // sorted ascending
-                    }
-                    if (best) events.insert(*best);
-                }
-                std::string joined;
-                for (const auto& e : events) {
-                    if (!joined.empty()) joined += ", ";
-                    joined += e;
-                }
-                x.eventName = joined;
-            }
-            x.ubergraphOffsets.clear();  // transient
-        }
+    // Which events the ubergraph hits belong to (serial: it walks the class's other functions).
+    for (auto& x : out.xrefs) {
+        if (x.ubergraphOffsets.empty()) continue;
+        x.eventName = EventsReaching(x.ownerClassAddr, x.funcAddr, x.ubergraphOffsets);
+        x.ubergraphOffsets.clear();  // transient
     }
     out.stats.deadlineHit = scan.incomplete();
     out.stats.durationMs  = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -7571,6 +7633,7 @@ static const char* ScopeForOpcode(uint8_t op) {
         case 0x6C: return "sparse";    // EX_ClassSparseDataVariable
         case 0x42: return "struct";    // EX_StructMemberContext (inner struct member)
         case 0x64: return "frame";     // EX_LetValueOnPersistentFrame
+        case 0x33: case 0x11: return "constant";   // EX_PropertyConst / EX_BitFieldConst: the property itself as a value
         default:   return "";
     }
 }
@@ -7853,67 +7916,62 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
     FunctionPropRefResult out;
     if (!funcAddr) return out;
 
-    uintptr_t scriptData = 0; int32_t scriptNum = 0;
-    Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT,        scriptData);
-    Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT + 0x08, scriptNum);
-    if (!scriptData || scriptNum <= 0 || scriptNum > (1 << 22)) {
+    std::vector<uint8_t> buf;
+    switch (ReadScript(funcAddr, buf)) {
+    case ScriptRead::None:
+    case ScriptRead::BadHeader:
         // Empty/native bytecode → Path 2 x64 disassembly fallback (heuristic).
         out.method = AnalyzeNativeFunctionProps(funcAddr, out);
         return out;
-    }
-    out.scriptBytes = scriptNum;
-
-    std::vector<uint8_t> buf(static_cast<size_t>(scriptNum));
-    if (!Macht::ReadBytesSafe(scriptData, buf.data(), static_cast<size_t>(scriptNum))) {
-        // [W3-BATCH-METHOD] The Script header looked plausible but its buffer did not read (a stale /
-        // freed allocation, or a mis-resolved USTRUCT_SCRIPT). Nothing was scanned, so this must not
-        // leave as "bytecode" with zero refs -- the batch renders that as a real "0".
+    case ScriptRead::Unreadable:
+        // [W3-BATCH-METHOD] Nothing was scanned, so this must not leave as "bytecode" with zero refs -- the batch
+        // renders that as a real "0".
         out.method = "bytecode_unreadable";
+        out.scriptBytes = static_cast<int32_t>(buf.size());
         return out;
+    case ScriptRead::Read: break;
     }
+    const int32_t scriptNum = static_cast<int32_t>(buf.size());
+    out.scriptBytes = scriptNum;
     out.method = "bytecode";
 
-    // Opcode-anchored property-reference scan. Anchors are the value-access
-    // opcodes whose immediate operand is an FProperty* (8B):
-    //   EX_LocalVariable 0x00 / InstanceVariable 0x01 / DefaultVariable 0x02 /
-    //   LocalOutVariable 0x48 / ClassSparseDataVariable 0x6C /
-    //   StructMemberContext 0x42 / LetValueOnPersistentFrame 0x64
-    // Each candidate is confirmed via Ubel::ResolvePropertyNameType (rejects
-    // non-property pointers). Deduped by propAddr; read/write via IsWriteContext.
     std::unordered_map<uintptr_t, size_t> idx;
-    for (int32_t p = 0; p + 1 + 8 <= scriptNum; ++p) {
-        uint8_t op = buf[p];
-        if (op != 0x00 && op != 0x01 && op != 0x02 && op != 0x48
-            && op != 0x6C && op != 0x42 && op != 0x64) continue;
-
-        uintptr_t cand = 0;
-        memcpy(&cand, &buf[p + 1], sizeof(cand));
-        if (!LooksLikeHeapPtr(cand)) continue;
-        if (IsPropertyMetadata(buf.data(), scriptNum, p + 1)) continue;
-
-        std::string name, type;
-        if (!Ubel::ResolvePropertyNameType(cand, name, type)) continue;
-
-        // IsWriteContext is keyed on the pointer offset (p+1); 0x64 is itself a write.
-        bool isWrite = (op == 0x64) || IsWriteContext(buf.data(), p + 1);
-
-        auto it = idx.find(cand);
+    const auto add = [&](uintptr_t prop, uint8_t op, bool isWrite) {
+        auto it = idx.find(prop);
         if (it == idx.end()) {
             FunctionPropRef r;
-            r.propAddr    = cand;
-            r.name        = std::move(name);
-            r.type        = std::move(type);
-            r.occurrences = 1;
-            r.writeCount  = isWrite ? 1 : 0;
-            r.scope       = ScopeForOpcode(op);
-            idx.emplace(cand, out.refs.size());
+            if (!LooksLikeHeapPtr(prop) || !Ubel::ResolvePropertyNameType(prop, r.name, r.type)) return;
+            r.propAddr = prop;
+            r.scope    = ScopeForOpcode(op);
+            it = idx.emplace(prop, out.refs.size()).first;
             out.refs.push_back(std::move(r));
-        } else {
-            auto& r = out.refs[it->second];
-            r.occurrences++;
-            if (isWrite) r.writeCount++;
-            // Prefer the "instance" label if any access proves it's a class member.
-            if (r.scope != "instance" && op == 0x01) r.scope = "instance";
+        }
+        auto& r = out.refs[it->second];
+        r.occurrences++;
+        if (isWrite) r.writeCount++;
+        // Prefer the "instance" label if any access proves it's a class member.
+        if (op == Phrase::OpInstanceVariable) r.scope = "instance";
+    };
+
+    const Phrase::Script script = Phrase::Decode(buf, Phrase::Format::For(g_cachedUEVersion));
+    out.decoded = script.Sound();
+    if (out.decoded) {
+        for (const Phrase::PropertyUse& u : Phrase::PropertyUses(script))
+            add(static_cast<uintptr_t>(u.prop), u.op, u.write);
+    } else {
+        // Not understood to its end: look for the value-access opcodes byte by byte instead. Whether one writes is
+        // then known for the plain forms only (IsWriteContext).
+        LOG_WARN("WalkFunctionPropertyRefs: 0x%llX is not decoded (%s, %d odd jumps): scanned by opcode",
+                 static_cast<unsigned long long>(funcAddr), Phrase::StopText(script).c_str(), script.oddJumps);
+        for (int32_t p = 0; p + 1 + 8 <= scriptNum; ++p) {
+            const uint8_t op = buf[p];
+            if (op != 0x00 && op != 0x01 && op != 0x02 && op != 0x48
+                && op != 0x6C && op != 0x42 && op != 0x64) continue;
+            uintptr_t cand = 0;
+            memcpy(&cand, &buf[p + 1], sizeof(cand));
+            if (!LooksLikeHeapPtr(cand) || IsPropertyMetadata(buf.data(), scriptNum, p + 1)) continue;
+            // IsWriteContext is keyed on the pointer offset (p+1); 0x64 is itself a write.
+            add(cand, op, op == 0x64 || IsWriteContext(buf.data(), p + 1));
         }
     }
 
@@ -7930,6 +7988,171 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
 
     LOG_INFO("WalkFunctionPropertyRefs: 0x%llX -> %zu props (%d script bytes)",
              static_cast<unsigned long long>(funcAddr), out.refs.size(), scriptNum);
+    return out;
+}
+
+// --- WalkFunctionScript: a Blueprint function as a list of statements ---
+
+// The functions of a class and of those it derives from, by name; the most derived of a name. Read at the first question.
+class OwnFunctions {
+public:
+    explicit OwnFunctions(uintptr_t cls) : cls_(cls) {}
+    uintptr_t Find(const std::string& name) {
+        constexpr int kMaxSupers = 64;
+        for (int depth = 0; cls_ && depth < kMaxSupers; ++depth) {
+            for (const FunctionInfo& f : Ubel::WalkFunctions(cls_)) byName_.emplace(Key(f.name), f.address);
+            uintptr_t super = 0;
+            Macht::ReadSafe(cls_ + DynOff::USTRUCT_SUPER, super);
+            cls_ = super == cls_ ? 0 : super;
+        }
+        cls_ = 0;
+        const auto it = byName_.find(Key(name));
+        return it == byName_.end() ? 0 : it->second;
+    }
+
+private:
+    static std::string Key(std::string name) {   // a name's case is not part of it
+        for (char& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        return name;
+    }
+    uintptr_t cls_;
+    std::unordered_map<std::string, uintptr_t> byName_;
+};
+
+// What the bytecode points at, by name. One per listing: a name is looked up once.
+class ScriptNames : public Phrase::Names {
+public:
+    explicit ScriptNames(uintptr_t selfClass) : own_(selfClass) {}
+    std::string Property(uint64_t addr) override {
+        return Once(m_props, addr, [](uintptr_t a) {
+            std::string name, type;
+            return Ubel::ResolvePropertyNameType(a, name, type) ? name : std::string();
+        });
+    }
+    std::string Function(uint64_t addr) override { return Type(addr); }
+    std::string FunctionClass(uint64_t addr) override { return Type(Ubel::GetOuter(static_cast<uintptr_t>(addr))); }
+    std::string Type(uint64_t addr) override {
+        return Once(m_names, addr, [](uintptr_t a) { return Ubel::GetName(a); });
+    }
+    std::string Object(uint64_t addr) override {
+        return Once(m_objects, addr, [](uintptr_t a) {
+            uintptr_t cls = 0;
+            std::string path = Ubel::GetName(a);
+            if (path.empty() || !Macht::ReadSafe(a + Grimoire::OFF_UOBJECT_CLASS, cls) || !cls) return std::string();
+            const std::string type = Ubel::GetName(cls);
+            // A static function's object is its class's default one: written as the class, as a call through CallMath is.
+            if (path == "Default__" + type) return type;
+            // As the engine writes a path: /Game/UI/Icon.Icon, and what is inside that object after a colon.
+            int depth = 0;
+            for (uintptr_t o = Ubel::GetOuter(a); o && depth < 16; o = Ubel::GetOuter(o), ++depth) {
+                const bool inPackage = Ubel::GetOuter(o) == 0;
+                const bool owner = !inPackage && Ubel::GetOuter(Ubel::GetOuter(o)) == 0;
+                path = Ubel::GetName(o) + (owner ? ":" : ".") + path;
+            }
+            return type + "'" + path + "'";
+        });
+    }
+    std::string Name(const uint8_t* scriptName) override { return ScriptNameText(scriptName); }
+    uint64_t OnSelf(const std::string& name) override { return own_.Find(name); }
+    Phrase::Callee Describe(uint64_t addr) override {
+        const auto known = m_callees.find(addr);
+        if (known != m_callees.end()) return known->second;
+        Phrase::Callee c;
+        const uintptr_t func = static_cast<uintptr_t>(addr);
+        uint64_t outs = 0, constRefs = 0;
+        if (LooksLikeHeapPtr(func) && Ubel::ReadAssignedArgs(func, outs, constRefs)) {
+            // "Pure" is the engine's promise only for its own code: a Blueprint's pure function can still set a variable,
+            // and a native event can be replaced by one.
+            constexpr uint32_t FUNC_Native = 0x400, FUNC_BlueprintEvent = 0x08000000, FUNC_BlueprintPure = 0x10000000;
+            const uint32_t flags = ReadFunctionFlags(func);
+            c.readsOnly = (flags & (FUNC_Native | FUNC_BlueprintEvent | FUNC_BlueprintPure)) == (FUNC_Native | FUNC_BlueprintPure);
+            c.outs = outs;
+            c.writes = c.readsOnly ? outs : outs | constRefs;
+        }
+        m_callees.emplace(addr, c);
+        return c;
+    }
+
+private:
+    OwnFunctions own_;
+    std::unordered_map<uint64_t, Phrase::Callee> m_callees;
+    using Table = std::unordered_map<uint64_t, std::string>;
+    Table m_props, m_names, m_objects;
+
+    template <class Fn> static std::string Once(Table& table, uint64_t addr, Fn look) {
+        if (!LooksLikeHeapPtr(static_cast<uintptr_t>(addr))) return "";
+        auto it = table.find(addr);
+        if (it == table.end()) it = table.emplace(addr, look(static_cast<uintptr_t>(addr))).first;
+        return it->second;
+    }
+};
+
+FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32_t maxLines, bool inlineTemps) {
+    FunctionScriptResult out;
+    if (!funcAddr) return out;
+    std::vector<uint8_t> buf;
+    const ScriptRead read = ReadScript(funcAddr, buf);
+    switch (read) {
+    case ScriptRead::None:
+    case ScriptRead::BadHeader: {
+        // A native function's Script is never looked at, so nothing is lost when it does not read.
+        const uint32_t flags = ReadFunctionFlags(funcAddr);
+        out.method = flags == 0 ? "none" : !IsScriptFunctionFlags(flags) ? "native"
+                   : read == ScriptRead::None ? "blueprint_no_script" : "bytecode_unreadable";
+        return out;
+    }
+    case ScriptRead::Unreadable: out.method = "bytecode_unreadable"; break;
+    case ScriptRead::Read: out.method = "bytecode"; break;
+    }
+    out.scriptBytes = static_cast<int32_t>(buf.size());
+    if (out.method != "bytecode") return out;
+
+    const Phrase::Script script = Phrase::Decode(std::move(buf), Phrase::Format::For(g_cachedUEVersion));
+    out.complete = script.Complete();
+    out.stop     = Phrase::StopText(script);
+    out.stopAt   = script.Complete() ? -1 : script.stopAt;
+    out.oddJumps = script.oddJumps;
+    out.total    = static_cast<int32_t>(script.statements.size());
+    out.first    = (std::max)(0, first);
+
+    std::vector<std::vector<bool>> reached;
+    if (Ubel::GetName(funcAddr).rfind("ExecuteUbergraph", 0) == 0)
+        for (auto& [offset, name] : BuildUbergraphEntryTable(Ubel::GetOuter(funcAddr), funcAddr)) {
+            out.entries.push_back({ offset, std::move(name) });
+            reached.push_back(Phrase::Reached(script, offset));
+        }
+
+    constexpr size_t kMaxText = 8u << 20;   // of one reply
+    size_t text = 0;
+    ScriptNames names(Ubel::GetOuter(funcAddr));
+    Phrase::Folding folding;
+    if (inlineTemps) {
+        std::vector<int32_t> starts;
+        for (const ScriptEntry& e : out.entries) starts.push_back(e.offset);
+        folding = Phrase::Fold(script, starts, names);
+        out.inlined = out.total - static_cast<int32_t>(folding.lines.size());
+        out.total   = static_cast<int32_t>(folding.lines.size());
+    }
+    for (int32_t k = out.first; k < out.total; ++k) {
+        const int32_t i = inlineTemps ? folding.lines[k] : k;
+        if (static_cast<int32_t>(out.lines.size()) >= maxLines || text > kMaxText || Tot::Requested()) {
+            out.truncated = true;
+            break;
+        }
+        ScriptLine line;
+        line.code = Phrase::Write(script, i, names, inlineTemps ? &folding : nullptr);
+        line.statement = line.code.at;
+        if (inlineTemps) line.code.at = folding.from[k];
+        for (Phrase::Call& c : line.code.calls)
+            if (!c.func && c.onSelf) c.func = names.OnSelf(c.name);
+        for (size_t e = 0; e < reached.size(); ++e)
+            if (static_cast<size_t>(i) < reached[e].size() && reached[e][i]) line.events.push_back(static_cast<int32_t>(e));
+        text += line.code.text.size();
+        out.lines.push_back(std::move(line));
+    }
+    LOG_INFO("WalkFunctionScript: 0x%llX -> %d statements (%d bytes, %zu events%s%s%s)",
+             static_cast<unsigned long long>(funcAddr), out.total, out.scriptBytes, out.entries.size(),
+             out.complete ? "" : ", stopped: ", out.stop.c_str(), out.oddJumps ? ", ODD JUMPS" : "");
     return out;
 }
 

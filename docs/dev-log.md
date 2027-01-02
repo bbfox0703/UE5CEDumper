@@ -29,6 +29,145 @@ builds ≤696 in
 
 -----
 
+## 2027-01-02 (no build change) — A C++ test that failed now and then no longer finds itself
+
+- PR 591's CI failed on one check of `genau_scan_test`, `FINDOBJECTS.03`. Nothing in the program was wrong, and the change
+  under test had no part in it. The test plays a game's image inside its own process, and the scan reads the whole image: an
+  empty container of the test program's own, with what the heap left behind it, passed for an object array. It was offered in
+  7 of 130 runs here, and the check fails when it comes before the one the test laid out.
+- The test now gives its own code and data no size in the image's headers, so a scan sees only what the test laid out. Two
+  checks that had been loosened for this are exact again, a third is stricter, and a new one (`FINDOBJECTS.12`) fails every
+  time if the hiding stops working. The value printed beside a failed check is now read after the call it describes.
+- 360 runs without a failure (60 of the whole test, 300 of the block), once under AddressSanitizer, and each block alone.
+
+## 2027-01-02 (build 3861) — The Script view writes a temporary where it is used
+
+- **Inline temporaries**, a switch in the Script view, on by default. What a Blueprint's compiler puts into a variable of its
+  own (`CallFunc_…`, `K2Node_…`, `Temp_…`) is written where it is used, so
+  `CallFunc_DoMove_Right_ImplicitCast = float(X)` and `DoMove(CallFunc_DoMove_Right_ImplicitCast, …)` read as
+  `DoMove(float(X), …)`. Off shows every statement as it is stored. The MCP tool `read_function_script` has the same switch.
+- **Only where the text still means the same**: the variable is set once and read once, no jump, event or latent call leads in
+  between, and nothing that runs in between can change the value or be changed by it. A value that changes something does not
+  go where it might not be evaluated: into a branch of a select, or into a call on an object that may be None. Otherwise the
+  line stays.
+
+Verification: 60,000 random scripts are run as stored and as their folded text reads, and must do the same; each rule was
+taken out in turn, and the test then failed. Solarpunk (UE 5.7): 18% of 71,631 statements went into another line, every jump
+and event still led to a line, and the slowest function took 0.07 s.
+
+-----
+
+## 2027-01-01 (build 3860) — The Script view in use: UE 4.18 events, and more calls that open
+
+- **UE 4.18 event graphs have their events.** An event of such a game calls its graph by name, which was not recognised: its
+  graphs had no events, in the Script view and in the lists of functions that use a field.
+- **Open called function works for most calls of a Blueprint on itself**: the function is the one of its own class, or of the
+  nearest base. A derived class may override it. A virtual call on another object still opens nothing: that object decides.
+- **Go to target scrolls to its target.** It was selected, but stayed out of view when the list was longer than the window.
+
+Verification: OCTOPATH TRAVELER (UE 4.18), 9,253 scripts and 146,475 statements, all understood; that is where the missing
+events were seen. The view itself was driven on the UE 5.9 test game with the trimmed exe, which showed the other two.
+
+-----
+
+## 2027-01-01 (build 3859) — A Blueprint function can be read as text
+
+- **Script view** `[BP-SCRIPT-DECODER-2027-01-01]`. **Script** on a function shows its bytecode, one statement a line, e.g.
+  `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. It is on the function rows of Live Walker,
+  Interesting Functions and Live Funcs, in the Props dialog, and in the list of functions that use a field, where it opens
+  on the statements that use it. A jump can be followed and a called function opened in the same window, with Back. In an event
+  graph each event's start is marked, and each statement names the events that reach it. `if` blocks and loops are not rebuilt.
+- **It does not guess.** At a byte that it does not know it stops, says where, and shows what came before.
+- **The lists of functions that use a field, and the Props list, are exact for Blueprint functions.** A write through another
+  object, a struct or an array counts as a write, a field is credited to the events that really reach it, and bytes that only
+  looked like the field's address no longer count. The Props dialog says so when a script could only be searched.
+- New pipe command `walk_function_script`; `walk_function_props` has a new key `decoded`. New MCP tool `read_function_script`.
+- Measured with `tools/verify/script_census.py`, which decodes every Blueprint function of a running game: Solarpunk (UE 5.7),
+  7,710 functions, 3.2 MB and 118,799 statements, all understood, no jump that leads nowhere; its largest event graph (95 KB,
+  237 events) takes 0.06 s. The test projects for 4.23, 4.27, 5.1, 5.4, 5.8 and 5.9 as well.
+
+## 2027-01-01 (build 3858) — God Mode OFF leaves the game's own protection, and the object picker finds every subclass
+
+Fourteen faults found by re-reading the files that no recent work had touched, and one guard `[COLDSWEEP-2027-01-01]`.
+
+- **God Mode OFF no longer makes a character damageable that the game itself protects**
+  `[GODMODE-OFF-STRIPS-GAME-PROTECTION]`. It puts back what God Mode changed, and the card says when the game's own
+  protection is still there. A second OFF forces it off.
+- **The object picker of the Invoke window lists objects of every subclass** `[INVOKE-PICKER-DERIVED]`. It compared class names, so
+  for `Character` it missed a `BP_Hero_C`. It says when the list is cut or was cancelled.
+- **A double-click on a header, a scroll bar or the empty part of a list no longer takes the selected row**
+  `[PICKER-DOUBLECLICK-OFF-ROW]`. Five windows did, and one of them injects into the process it takes.
+- **Snapshots:** the disk quota no longer deletes good captures because of space that is already free; a failed or cancelled
+  capture no longer takes a place among the ones to keep; a group search no longer takes two objects of one name for one;
+  the automatic count rises only for captures that worked, and it stops after three failures in a row.
+- **Symbol files load:** the x64dbg labels land at their addresses, and the Ghidra file starts with what its script reads.
+- **A pasted BugItGo with decimal commas is refused**; it became another place.
+- **UI options that could not be read are copied aside** before the next save writes over them.
+- **Clearing a game's AOB record keeps your own settings for that game**, and says when the delete failed.
+- A gravity direction that is not a vector is refused.
+- **Checked on a running game** (DumperTest, UE 5.4): God Mode ON and OFF, with and without the game's own protection; the
+  subclass search, and the picker itself in the AOT build, where `Actor` lists lights, fog and volumes. The rest is covered by
+  its tests and has not been tried by hand.
+- One test of Fly could fail because of its own timing, and did once in this build's run; the test is corrected, Fly is
+  unchanged.
+- UE5DumpUI.exe (AOT-trimmed) 68,264,448 bytes; UE5Dumper.dll 4,150,784 bytes.
+
+## 2027-01-01 (build 3857) — A teleport that failed stays failed, and Recall last still knows the way back
+
+- **A teleport refused because the game did not answer no longer happens later** `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]`, for a
+  character on a mount or in a vehicle. It moved the character once the game went on. On foot it still completes late, as
+  the character is already at that place.
+- **A teleport that failed and moved nothing no longer replaces the last position**, so Recall last returns to where it did
+  before. When the character may have moved before the failure, the place it left is kept.
+- **Checked on a running game** (DumperTest, UE 5.4): attached and with the game thread stopped, the jump is refused and the
+  character is still in its place after the game goes on. The last position rests on its tests.
+- Build 3856 lacked the last part of this and was never handed out.
+- UE5DumpUI.exe (AOT-trimmed) 68,248,064 bytes; UE5Dumper.dll 4,142,592 bytes.
+
+## 2027-01-01 (build 3855) — A teleport that did not arrive says so, and the Fly and See-through cards show what is running
+
+- **A teleport that the game undid says that the character is not there** `[TELEPORT-NOT-THERE-2027-01-01]`. It read as a success. A
+  character on a mount or in a vehicle that the game offers no way to move is now left alone; before, it could be thrown
+  far away.
+- **Connecting while Fly or See-through is already running shows its keys, speed, noclip and pierce depth**
+  `[FLY-CARD-IN-FORCE-2027-01-01]`, and Fly says why it is not available: no world, no character, or a movement it does not know.
+- **Detect target no longer picks a part of the player, a destroyed enemy, or an object that only listens for target
+  changes** `[EDEL-AUTO-PICK-2027-01-01]`.
+- **A CSX lists the bytes of a structure the game gives no members for** `[CSX-EMPTY-STRUCT-ROW-2027-01-01]`; it left a hole.
+- **Checked on running games:** translated texts show as the game shows them on UE 4.15, 4.18 and 5.3 (Extinction, OCTOPATH
+  TRAVELER, and Avowed in Chinese and Japanese), and a string-table text on UE 5.4. Recording call stacks in Live Funcs does not make
+  Avowed stutter once a second; the first recording costs one longer frame at its start.
+- A new check in the build compares every command and key the UI sends with what the DLL reads. It found one that nothing
+  read, harmless, now gone.
+- UE5DumpUI.exe (AOT-trimmed) 68,248,064 bytes; UE5Dumper.dll 4,140,032 bytes.
+
+## 2027-01-01 (build 3854) — A DataTable bookmark survives a game restart, and a function runs on the class you picked
+
+- **A bookmark on a DataTable, or on one of its rows, is found again after the game restarts** `[BOOKMARK-DT-RESTART-2027-01-01]`. The
+  table is found by its name and the row by the row's name, also when rows were added since. Two tables of one name are not
+  guessed between.
+- **Run in the Console, and FIRE in its parameter window, call the class you picked** `[INVOKE-CLASS-PATH-2027-01-01]`. When two loaded
+  classes shared a name, the call could land on the other one.
+- **A CSX export opens the structs and maps inside a struct array's elements** `[CSX-STRUCT-ARRAY-NESTED-2027-01-01]`; they were one
+  raw block each.
+- A bookmark no longer replaces a view you went to while it was loading `[REVIEW-3853-2027-01-01]`. That is one of nine faults a
+  review of this batch found; build 3853 had them and was never handed out.
+- The rules for generated Cheat Engine scripts are now checked on every generator, and a new one cannot be left out.
+- **Seen on a running game:** the function's class and the table look-up on DumperTest (UE 5.4, two launches; both tables had
+  moved), and the names of stack frames on UE 4.15 (Extinction, 192 frames, each checked against its function).
+  The bookmark in the window itself rests on its tests.
+- UE5DumpUI.exe (AOT-trimmed) 68,242,944 bytes; UE5Dumper.dll 4,139,008 bytes.
+
+## 2026-12-31 (no build change) — Vendor audit #15: nothing of ours has to change `[VENDOR-AUDIT15-2026-12-31]`
+
+- No new engine release. RE-UE4SS added UE 5.9 layouts from a PDB of its own, and they agree with ours: the reflection
+  structures equal 5.8's and ProcessEvent is at `+0x250`.
+- minhook fixed two bugs in moving suspended threads when a hook is switched off. Not taken: we keep the trampoline of
+  the only hook we switch off. Its trampolines are byte-identical on 1,586,048 functions of seven fixtures.
+- The minhook rig compares headers without their byte-order mark, and checks the new kind of map entry instead of calling
+  the trampoline corrupt.
+- The record is [audit-2026-12-31-vendor-delta15.md](audit-2026-12-31-vendor-delta15.md).
+
 ## 2026-12-31 (build 3852) — Maps, sets and optionals show their text and enum names
 
 - **A string or a text inside a map or a set shows as text, and an enum there or in an optional by its name**

@@ -386,6 +386,9 @@ public static class Constants
     // (2000) — the exporters page in larger 5000-object batches.
     public const int GObjectsWalkPageSize = 5000;
 
+    // Most objects the Invoke dialog's object picker lists.
+    public const int InstancePickerRows = 500;
+
     // Live Walker preview
     public const int DefaultPreviewLimit = 2;       // Struct sub-fields in preview (0-6)
 

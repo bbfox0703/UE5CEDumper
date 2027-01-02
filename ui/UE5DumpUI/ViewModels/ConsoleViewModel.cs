@@ -142,12 +142,12 @@ public partial class ConsoleViewModel : ViewModelBase
     /// <see cref="IDumpService.InvokeFunctionAsync"/> and don't fire this
     /// event.
     ///
-    /// Payload is (className, funcName, classAddr). The address rides along
+    /// Payload is (className, funcName, classAddr, classPath). The address rides along
     /// because <c>list_all_functions</c> already supplies it per row; re-deriving
     /// it from <c>list_classes</c>, which returns a CAPPED page, would fail every
     /// exec on a class past the cap with "Class X not found".
     /// </summary>
-    public event Action<string, string, string>? RequestParameterInvoke;
+    public event Action<string, string, string, string>? RequestParameterInvoke;
 
     /// <summary>Per-row "Live" action — same contract as Interesting
     /// Funcs. MainWindow looks for a live object of the class or a subclass → LiveWalker
@@ -471,7 +471,7 @@ public partial class ConsoleViewModel : ViewModelBase
         {
             StatusText = $"'{commandName}' takes {match.NumParms} param(s); " +
                          $"inline args not yet supported — opening param dialog.";
-            RequestParameterInvoke?.Invoke(match.ClassName, match.FuncName, match.ClassAddr);
+            RequestParameterInvoke?.Invoke(match.ClassName, match.FuncName, match.ClassAddr, match.ClassPath);
             return;
         }
 
@@ -490,7 +490,7 @@ public partial class ConsoleViewModel : ViewModelBase
             StatusText = $"{entry.FuncName} takes {entry.NumParms} param(s) — " +
                          $"opening param dialog.";
             onStart?.Invoke();
-            RequestParameterInvoke?.Invoke(entry.ClassName, entry.FuncName, entry.ClassAddr);
+            RequestParameterInvoke?.Invoke(entry.ClassName, entry.FuncName, entry.ClassAddr, entry.ClassPath);
             return;
         }
 
@@ -515,7 +515,9 @@ public partial class ConsoleViewModel : ViewModelBase
             // this class so stateful toggles (ToggleDebugCamera, god, slomo…)
             // hit the SAME UObject on every invoke. See _stickyInstance for
             // the full "can't turn Debug Camera off" rationale.
-            _stickyInstance.TryGetValue(entry.ClassName, out var pin);
+            // [INVOKE-CLASS-PATH-2027-01-01] Per class, not per name: two loaded classes can share a short name.
+            var pinKey = entry.ClassPath.Length > 0 ? entry.ClassPath : entry.ClassName;
+            _stickyInstance.TryGetValue(pinKey, out var pin);
             var pinnedAddr = pin.Addr;
             bool usedPin = !string.IsNullOrEmpty(pinnedAddr);
 
@@ -530,7 +532,8 @@ public partial class ConsoleViewModel : ViewModelBase
                     parmsSize: 0,
                     paramsHex: null,
                     directCall: false,
-                    expectClassAddr: usedPin && pin.ClassAddr.Length > 0 ? pin.ClassAddr : null);
+                    expectClassAddr: usedPin && pin.ClassAddr.Length > 0 ? pin.ClassAddr : null,
+                    classPath: entry.ClassPath);
             }
             catch (Exception ex) when (usedPin && !PipeLoss.EndsTheWork(ex))
             {
@@ -551,7 +554,7 @@ public partial class ConsoleViewModel : ViewModelBase
                 // connection says nothing about the dispatch, so the filter lets it through.
                 _log.Info($"Console.Run: pinned invoke threw for {entry.ClassName}::{entry.FuncName} " +
                           $"(pin {pinnedAddr}) — dropping the pin and re-resolving once: {ex.Message}");
-                _stickyInstance.Remove(entry.ClassName);
+                _stickyInstance.Remove(pinKey);
                 reResolved = true;
                 usedPin = false;
                 result = await _dump.InvokeFunctionAsync(
@@ -560,7 +563,8 @@ public partial class ConsoleViewModel : ViewModelBase
                     className: entry.ClassName,
                     parmsSize: 0,
                     paramsHex: null,
-                    directCall: false);
+                    directCall: false,
+                    classPath: entry.ClassPath);
             }
 
             // A pinned address can go stale (object freed, level change, pipe
@@ -578,7 +582,7 @@ public partial class ConsoleViewModel : ViewModelBase
             bool dispatchTimedOut = result.Result == Constants.InvokeDispatchTimeoutResult;
             if (!reResolved && !result.Success && usedPin && !dispatchTimedOut)
             {
-                _stickyInstance.Remove(entry.ClassName);
+                _stickyInstance.Remove(pinKey);
                 reResolved = true;
                 usedPin = false;
                 result = await _dump.InvokeFunctionAsync(
@@ -587,7 +591,8 @@ public partial class ConsoleViewModel : ViewModelBase
                     className: entry.ClassName,
                     parmsSize: 0,
                     paramsHex: null,
-                    directCall: false);
+                    directCall: false,
+                    classPath: entry.ClassPath);
             }
 
             // Remember the resolved instance so the next toggle lands on the
@@ -595,9 +600,9 @@ public partial class ConsoleViewModel : ViewModelBase
             // InvokePickText.IsPinnable declines re-resolves next time instead. [FINDINSTANCE-SUBSTRING-USERFACING]
             if (result.Success && !string.IsNullOrEmpty(result.InstanceAddr)
                 && InvokePickText.IsPinnable(result.InstancePick, result.InstanceTemplate))
-                _stickyInstance[entry.ClassName] = new Pin(result.InstanceAddr, result.InstanceClassAddr);
+                _stickyInstance[pinKey] = new Pin(result.InstanceAddr, result.InstanceClassAddr);
             else if (usedPin && !string.IsNullOrEmpty(result.InstanceTemplate))
-                _stickyInstance.Remove(entry.ClassName);   // the pinned address now holds a template: re-resolve next time
+                _stickyInstance.Remove(pinKey);   // the pinned address now holds a template: re-resolve next time
 
             var resultText = result.Success
                 ? (string.IsNullOrEmpty(result.Message) ? "OK" : result.Message)

@@ -639,6 +639,7 @@ the bool a Blueprint class declares is a whole byte.
 
 | field | value | check |
 |---|---|---|
+| `Text_Table` · `Text_Plain` (Shipping only, 2027-01-01) | `From the table 54` (string table `DT54Table`, key `Line`), `Not from a table 54` | `[FTEXT-DISPLAYED-2026-12-23]`: a string-table text on UE 5.4 |
 | `Int8Box` · `Arr_Int8Box` (`FDumperTestInt8Box`: `Low`, `High`, `After`) | `-7` `250` `4177`; `[0]` the same, `[1]` `-128` `128` `4177` | `INT8-PREVIEW`: the one-line preview shows `Low` negative and `High` not |
 | `Table_Composite` | a `UCompositeDataTable` whose parent is `Table_Small`: the same 8 rows | A UDataTable subclass is walked as a table |
 | `BpFieldActors` | one `BP_FieldsA_C`, one `BP_FieldsB_C` | Two sibling classes under AActor with a variable of one name |

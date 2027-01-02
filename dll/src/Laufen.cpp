@@ -274,6 +274,8 @@ bool ResolveGravDirField(const Ctx& c, uintptr_t& addr, int32_t& size) {
                          nullptr, "StructProperty", fi)
         || fi.Offset < 0)
         return false;
+    // As ResolveField: a field of that name that is no FVector of floats or doubles is not it. [LAUFEN-GRAVDIR-TYPE]
+    if (fi.TypeName != "StructProperty" || (fi.Size != 12 && fi.Size != 24)) return false;
     addr = c.cmc + static_cast<uintptr_t>(fi.Offset);
     size = fi.Size;
     return true;

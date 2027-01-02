@@ -4,7 +4,7 @@ This document describes every JSON command that `UE5Dumper.dll` serves on its na
 written for an AI agent or a program that drives the DLL directly: a client that reads only this
 file should be able to connect, ask for anything below, and parse every answer.
 
-Commands served: **108**
+Commands served: **109**
 
 - The DLL lives inside the game process. It gets there through the bundled Cheat Engine table
   (`UE5CEDumper.CT`), `inject-ue.ps1`, or a proxy DLL (`version.dll` and others) in the game's
@@ -213,7 +213,7 @@ Index:
 
 - **5.1 Startup, scan state and diagnostics**: `init`, `scan_status`, `trigger_scan`, `rescan`, `rescan_status`, `apply_rescan`, `set_ue_version_override`, `set_invoke_timeout`, `get_pointers`, `get_offsets`, `set_packed_consts`, `resolve_game_engine`, `get_diagnostics`, `reset_diagnostics`, `pipe_clients`, `get_holds`
 - **5.2 Finding objects**: `get_object_count`, `get_object_list`, `get_object`, `find_object`, `search_objects`, `find_by_address`, `find_instances`, `find_live_instance`, `find_objects_with_outer`, `find_refs_to_uobject`, `get_related_objects`, `get_current_target`, `find_path_from_gworld`, `get_ce_pointer_info`, `begin_snapshot`, `snapshot_chunk`
-- **5.3 Classes, properties and functions**: `walk_class`, `walk_class_batch`, `list_classes`, `list_enums`, `walk_functions`, `list_all_functions`, `walk_function_props`, `get_function_code_addr`, `find_property_xrefs`, `find_functions_by_class`, `search_properties`, `search_properties_batch`, `detect_noise_classes`
+- **5.3 Classes, properties and functions**: `walk_class`, `walk_class_batch`, `list_classes`, `list_enums`, `walk_functions`, `list_all_functions`, `walk_function_props`, `walk_function_script`, `get_function_code_addr`, `find_property_xrefs`, `find_functions_by_class`, `search_properties`, `search_properties_batch`, `detect_noise_classes`
 - **5.4 Instances and memory**: `walk_instance`, `walk_instance_batch`, `walk_world`, `read_array_elements`, `walk_datatable_rows`, `read_mem`, `write_mem`, `watch`, `unwatch`
 - **5.5 Value scans and group scans**: `begin_value_scan`, `refine_value_scan`, `query_candidates`, `end_value_scan`, `begin_group_scan`, `refine_group_scan`, `query_group_candidates`, `query_group_slot_leaves`, `end_group_scan`
 - **5.6 Calling game functions**: `invoke_function`
@@ -984,7 +984,7 @@ pass) and can take seconds on a cold cache.
 
 ### `find_instances`
 
-Finds objects whose class name and/or object name match a query, walking the whole object array (it does not stop at `limit`). Read-only; can take a few seconds on a large game. It lists class-default objects and templates too, and the class test is a name test, not class derivation: use `find_live_instance` for "a live object of class X or a subclass".
+Finds objects whose class name and/or object name match a query, walking the whole object array (it does not stop at `limit`). Read-only; can take a few seconds on a large game. It lists class-default objects and templates too, and the class test is a name test, not class derivation. With `derived` it lists the live objects that are of `class_name` or of a class derived from it instead; use `find_live_instance` for one of them.
 
 **Request**
 
@@ -996,6 +996,7 @@ Finds objects whose class name and/or object name match a query, walking the who
 | `limit` | int | no (default 500, clamped 1-50000) | Most rows returned. |
 | `newest_first` | bool | no (default false) | Walk from the highest object index down, so the newest objects survive the cap. Default order keeps the lowest indices (class defaults, templates, earliest objects). |
 | `exclude_classes` | array of string | no | Class names to skip before they take a `limit` slot. Exact, case-sensitive class-name comparison. |
+| `derived` | bool | no (default false) | Find by derivation: every live object of the class named `class_name` (required, case-insensitive) or of one derived from it. Class defaults and templates are left out. Of the other keys only `limit` is read. |
 
 **Response**
 
@@ -1016,9 +1017,10 @@ Finds objects whose class name and/or object name match a query, walking the who
 | `aborted` | bool | The walk was cancelled; the list and the counts are incomplete. |
 | `class_histogram` | array of object | Up to 40 rows `{class_name: string, count: int}`, count descending then name ascending, over every match before `exclude_classes` and independent of `limit`. |
 | `class_distinct` | int | Number of distinct matched classes (can exceed the 40 histogram rows). |
+| `derived` | bool | Only on a `derived` search, and then true. A DLL that does not know the key answers the name test and leaves this out. Such a search has an empty `class_histogram`, and `named` counts the objects of the class, templates included. |
 
 **Errors and notes**
-- `"Missing class_name or name_filter"` when both are empty.
+- `"Missing class_name or name_filter"` when both are empty; `"Missing class_name"` on a `derived` search without one.
 - A cancelled walk (client gone, or the DLL is shutting down) returns the partial list with `aborted` true.
 
 **Example**
@@ -1646,11 +1648,12 @@ disassembling native x64 code (heuristic) for a native one. Read-only.
 | `method` | string | `"bytecode"` (exact), `"disasm"` (native, heuristic), `"none"` (native but analysis unavailable), `"blueprint_no_script"` (script function with no usable bytecode: nothing analysed), `"bytecode_unreadable"` (bytecode did not read: nothing scanned). The last two are refusals, not "touches nothing". |
 | `unmapped` | int | Disasm: `[reg+off]` accesses matching no property. |
 | `budget_hit` | bool | Disasm: the instruction budget ran out; `props` is a prefix. |
+| `decoded` | bool | With `"bytecode"`: every statement was understood, so each read and write is exact. `false`: the bytes were scanned for the access opcodes instead. An older DLL does not send it. |
 | `props[].prop_addr` | hex string | Property. |
 | `props[].name` / `type` | string | Name and type, e.g. `FloatProperty`. |
 | `props[].occurrences` | int | Accesses. |
 | `props[].write_count` | int | Of those, writes. |
-| `props[].scope` | string | `instance`, `local`, `default`, `sparse`, `struct`, `frame`. |
+| `props[].scope` | string | `instance`, `local`, `default`, `sparse`, `struct`, `frame`, `constant` (the property itself as a value). |
 | `props[].offset` | int | Disasm: member offset; -1 otherwise. |
 | `props[].confidence` | string | Disasm: `"high"` (base proven `this`) or `"low"`; `""` for bytecode. |
 | `props[].write_sites` | array of hex string | Disasm, present when there are writes: the instructions that write the field. |
@@ -1659,11 +1662,54 @@ disassembling native x64 code (heuristic) for a native one. Read-only.
 | `props[].shared_offset` | int | Present when > 1: properties sharing this offset (packed bools); an access may be to any of them. |
 
 **Errors and notes**
-- `"Missing func_addr"`. Bytecode writes whose left side is wrapped (`Other.Field = x`) count as reads.
+- `"Missing func_addr"`. Assigning a struct's member or an array's element writes the struct or the array too. With
+  `decoded` false, a write whose left side is wrapped (`Other.Field = x`) counts as a read.
 
 **Example**
 ```json
 {"id": 22, "cmd": "walk_function_props", "func_addr": "0x1B2C3D40"}
+```
+
+### `walk_function_script`
+
+Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
+
+**Request**
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `func_addr` | hex string | yes | UFunction address. |
+| `first` | int | no (0) | Index of the first line to send. |
+| `limit` | int | no (5000) | Most lines to send (1 to 20000). |
+| `inline_temps` | bool | no (`false`) | Write a compiler temporary (`CallFunc_*`, `K2Node_*`, `Temp_*`) that is set once and read once at the place that reads it, where the text still means the same. |
+
+**Response**
+
+| Key | Type | Meaning |
+|---|---|---|
+| `query_addr` | string | The request's `func_addr`, as sent. |
+| `func_name` / `owner_class` | string | The function, and the class it is declared in. |
+| `method` | string | `"bytecode"`, or why there is none: `"native"` (its code is machine code), `"blueprint_no_script"` (a script function with no body), `"bytecode_unreadable"` (its bytecode, or the header that says where it is, does not read), `"none"` (its flags do not read). |
+| `script_bytes` | int | Bytecode size. |
+| `complete` | bool | Decoded to its end. |
+| `stop` / `stop_at` | string / int | Present when not complete: why it stopped and at which offset, e.g. `unknown byte 0xEE at 0x01F4`. The statements before it are sent. |
+| `odd_jumps` | int | Jumps that lead to no statement. Not 0: the bytecode was misread, and the text is not to be relied on. |
+| `total` / `first` / `truncated` | int / int / bool | How many lines there are: one a statement, less `inlined`; the index of `lines[0]`; whether more follow the last line. |
+| `inlined` | int | Present with `inline_temps`: statements that have no line, because they are written into another. |
+| `entries[].at` / `name` | int / string | An event graph (`ExecuteUbergraph_*`): where each event starts. |
+| `lines` | array | The statements, in the order they are stored. |
+| `lines[].statement` | int | Present with `inline_temps` when it is not `at`: the statement's own offset. `at` is then the offset of a statement right before it that has no line, and that a jump or an event leads to, so that what led there still finds a line. |
+| `lines[].at` / `op` / `text` | int / string / string | Offset of the statement (with `inline_temps`, see `statement`), opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
+| `lines[].target` | int | Present for a jump or a push: the offset it names. |
+| `lines[].calls[]` | array | Present when it calls: `name`; `func_addr`: the called function. For a call by name on the object itself it is the one of the function's own class or the nearest base; a derived class may override it. Absent for a call by name on another object, where the object decides; `entry` when the first argument is an integer constant (an event's start in the event graph). |
+| `lines[].events` | array of int | Present in an event graph, on a statement that an event reaches: those events, as indices into `entries`. When `complete` is `false`, what reaches a statement is not known, and no line has the key. |
+
+**Errors and notes**
+- `"Missing func_addr"`. A byte that is no known opcode stops the listing; nothing after it is guessed.
+
+**Example**
+```json
+{"id": 22, "cmd": "walk_function_script", "func_addr": "0x1B2C3D40"}
 ```
 
 ### `get_function_code_addr`
@@ -1715,12 +1761,13 @@ bytecode and are never found here. Read-only; scans every function (30 s deadlin
 | `xrefs[].func_name` / `func_full` | string | Short and full name. |
 | `xrefs[].owner_class` / `owner_class_addr` | string / hex string | Owning class. |
 | `xrefs[].occurrences` | int | Accesses in the bytecode. An assignment and a context name their property once more ahead of the access; that is not counted. |
-| `xrefs[].write_count` | int | Of those, assignments (reads = occurrences - write_count; a wrapped assignment counts as a read). |
+| `xrefs[].write_count` | int | Of those, assignments (reads = occurrences - write_count). Assigning a struct's member or an array's element writes the struct or the array too. |
 | `xrefs[].kind` | string | `"instance"`, `"local"` or `"ref"`. |
-| `xrefs[].event` | string | Present for ubergraph functions: the Blueprint event(s) the reference falls under, comma-separated (best effort). |
+| `xrefs[].event` | string | Present for ubergraph functions: the Blueprint event(s) from whose start the reference can be reached, comma-separated. |
 
 **Errors and notes**
-- `"Missing prop_addr"`.
+- `"Missing prop_addr"`. A function whose bytecode is not understood to its end is scanned byte by byte instead: a wrapped
+  assignment (`Other.Field = x`) then counts as a read, and `event` is the event that starts nearest before the reference.
 
 **Example**
 ```json
@@ -2376,7 +2423,7 @@ Candidate object (also returned by `refine_value_scan` and `query_candidates`):
 - `"Unknown data_type: <x>"`, `"Unknown scan_type: <x>"`, `"scan_type '<x>' is only valid for refine (no prevValue on first scan)"`, `"scan_type '<x>' is not valid for data_type '<y>'"`.
 - `"Invalid 'value' for data_type <y>"` (vector: `... (expected 'X,Y,Z' float triple)`; Numeric*: `... (does not fit any numeric width)`); `"Between requires 'value2' for data_type <y>"` (and variants); `"Between range '<a>'..'<b>' covers no numeric width of <y>"`; `"session_not_found"` if the session vanished before the reply (DLL shutting down).
 - A string scan with an empty `value` opens a session with 0 candidates.
-- `FTransform` is accepted but no struct maps to it: it always finds 0 candidates.
+- `FTransform` is accepted but no struct maps to it: it always finds 0 candidates. To find a transform's position, scan for `FVector`: a hit inside one is `<Field>.Translation`.
 - No `truncated` flag: `total == max_results` means the cap was reached.
 - Session lifetime: a session belongs to the pipe connection that began it; on any other connection its id answers `session_not_found`. A connection keeps at most 8 value-scan sessions; a 9th `begin_value_scan` drops its least recently used one. A session idle for 300 s is dropped the next time the same connection runs `begin_value_scan`, `refine_value_scan` or `end_value_scan`. All of a connection's sessions are dropped when it disconnects. Call `end_value_scan` when done.
 
@@ -2731,6 +2778,7 @@ Calls a `UFunction` on a game object through the engine's `ProcessEvent`, with a
 | `func_name` | string | yes | Function name, looked up on the object's class, its superclasses, then the interfaces they implement. An exact-case match wins (most-derived class first); when none matches exactly, a case-insensitive match is used. |
 | `instance_addr` | hex string | one of `instance_addr` / `class_name` | The object to call the function on. Wins when both are sent. |
 | `class_name` | string | one of `instance_addr` / `class_name` | Pick the object by class name instead (see Instance selection). |
+| `class_path` | string | no | Sent with `class_name`: the class's full path as `list_all_functions` gives it in `class_path`. Two loaded classes can share a short name; with the path the object is of the class at that path or a subclass, and no partial name is tried. Not read when `instance_addr` is sent. No class there: `"No class is loaded at <path> -- nothing was invoked. Load the list again."` |
 | `params_hex` | string | no | Bytes copied to the start of the parameter buffer, as hex (even length, no spaces, no `0x`). Bytes beyond the buffer size are ignored. Leave the rest of the buffer to its default: zero. |
 | `parms_size` | int | no (default 0) | The parameter buffer size the client wants. The DLL reads the function's real parameter size itself and uses the LARGER of the two, so omitting it is safe. |
 | `str_params` | array of object | no | String INPUT parameters the DLL builds in the game's memory (see String parameters). |
@@ -3211,7 +3259,7 @@ Toggles and knobs that change the game. Most are holds (section 4).
 
 ### `set_god_mode`
 
-Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamaged` to false, plus every bool on the pawn's class whose name matches a known invincibility keyword (for example `bInvulnerable`, `bInvincible`, `bImmortal`, `bGodMode`), and a background worker re-asserts those bits every 300 ms so the effect survives respawns. OFF writes the normal values back and stops the worker. CHANGES the game (raw memory writes; no game-thread call). Holds a process-wide state; takes part in holds under the hold name `god_mode`.
+Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamaged` to false, plus every bool on the pawn's class whose name matches a known invincibility keyword (for example `bInvulnerable`, `bInvincible`, `bImmortal`, `bGodMode`), and a background worker re-asserts those bits every 300 ms so the effect survives respawns. OFF puts back the flags the hold changed on the pawn and stops the worker; a flag the game had at its protected value itself stays there. An OFF with nothing held and nothing to put back sets `bCanBeDamaged` to true, and no other flag. CHANGES the game (raw memory writes; no game-thread call). Holds a process-wide state; takes part in holds under the hold name `god_mode`.
 
 **Request**
 
@@ -3230,6 +3278,7 @@ Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamage
 - `code` values: -1 DLL not initialized / GWorld unavailable (or the DLL is shutting down and refused the ON: nothing was changed); -3 no local pawn (menu, loading, cutscene, spectator); -4 `bCanBeDamaged` could not be resolved on the pawn's class; -10 the bit write failed.
 - The wanted state is stored even when `code` is negative, -1 for an unavailable GWorld included; only an ON refused by a shutdown stores nothing (`want` in `get_protect_state` tells which): after an ON that answered -3, the worker keeps trying and applies GodMode as soon as a pawn exists. Send `enable: false` to disarm.
 - Only flag-based damage gates are affected. A game that keeps re-setting the flag every tick most likely uses value-based health; GodMode then has no visible effect.
+- An OFF that answers `state` 1 is a success: the hold is over, and the game itself protects this pawn.
 - Read the state back with `get_god_mode` or `get_protect_state`.
 
 **Example**
@@ -4114,12 +4163,13 @@ Teleports the pawn to a saved marker, or to an explicit pose when `x`, `y` and `
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; a negative teleport code (see `teleport_get_pose`). |
-| `tier` | int | 1 = moved by the engine call, 2 = moved by the raw-write fallback (the game may snap back), 0 = nothing moved. |
+| `tier` | int | 1 = moved by the engine call, 2 = moved by the raw-write fallback (the game may snap back), 0 = the pawn is not at the target: nothing moved, or (`code` 0) the calls ran and the game put the pawn back. An attached pawn (on a mount, in a vehicle) that no setter moves gives `code` -4 or -5, never a raw write. |
 | `markerMap` | string | Only on `code` -7: the map the marker was saved on. |
 | `map` | string | Only on `code` -7: the current map. |
 
 **Errors and notes**
 - Marker form refusals, in this order: -6 empty slot or slot out of range; -16 the marker was saved from a parent-relative read (also with `force`); -7 different map (send `force: true` to override). A refusal moves nothing and does not change the "last" slot.
+- A jump that then fails (`code` -4, -5 or -10) and moved nothing does not change the "last" slot either; if a setter may have moved the pawn before it failed, or still may, the slot holds the pose before the jump. On an attached pawn a -5 is final: the move does not run later. On a free pawn a setter that timed out stays queued and runs when the game goes on.
 - If only one or two of `x`, `y`, `z` are sent, the marker form is used.
 
 **Example**
@@ -4140,7 +4190,7 @@ No keys beyond `id` and `cmd`.
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; -6 nothing has been saved yet; another negative teleport code (see `teleport_get_pose`). |
-| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = nothing moved. |
+| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = the pawn is not at the target: nothing moved, or (`code` 0) the game put it back. |
 
 **Errors and notes**
 - A jump whose starting pose could not be read in world coordinates does not update the slot, so it can be older than the most recent jump.
@@ -4217,7 +4267,7 @@ Teleports the pawn to the world point under the mouse cursor: it traces a ray fr
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; a negative teleport code (see `teleport_get_pose`), notably -8 no hit, -9 no cursor and fallback off. |
-| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = nothing moved. |
+| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = the pawn is not at the target: nothing moved, or (`code` 0) the game put it back. |
 | `usedCenter` | bool | The screen-center fallback was used. |
 | `hitX` / `hitY` / `hitZ` | number | Hit point without `zOffset`. Present only when `code` is 0. |
 
@@ -4242,7 +4292,7 @@ Moves the pawn along its facing direction by a distance (negative = backward). T
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | int | 0 = moved; a negative teleport code (see `teleport_get_pose`); -16 = the current pose is parent-relative, nothing moved. |
-| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = nothing moved. |
+| `tier` | int | 1 = engine call, 2 = raw-write fallback, 0 = the pawn is not at the target: nothing moved, or (`code` 0) the game put it back. |
 | `x` / `y` / `z` | number | Pose read after the move. Present only when `code` is 0 and the re-read worked. |
 | `pitch` / `yaw` / `roll` | number | Rotation read after the move. Same condition. |
 | `landing_unknown` | bool | Present (true) when `code` is 0 but the pose could not be re-read in world coordinates after the move. The move happened; the landing position is unknown. |

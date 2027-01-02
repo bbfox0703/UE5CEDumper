@@ -31,7 +31,7 @@ narrative identity resonates with what the module *does*.
 | **Aura.cpp** | 斷頭台的阿烏拉 | アウラ | Obedience Scale demon | #3 | ObjectArray: FUObjectArray slot enumeration | Weighs every soul on her scale — validates each object slot |
 | **Serie.cpp** | 賽莉耶 | ゼーリエ | Living-history great mage | #6 | FNamePool: FName string resolution (UE5 pool + UE4 TNameEntry) | Remembers every mage's name across millennia — the name oracle |
 | **Ubel.cpp** | 尤蓓爾 | ユーベル | Surgical-precision assassin | #15 | UStructWalker: FField chain traversal, property reading | "If she can visualize it, she can cut it" — surgical struct dissection |
-| **Fern.cpp** | 費倫 | フェルン | Frieren's apprentice | #8 | PipeServer: Named Pipe JSON IPC (108 commands) | The communicator, messenger — bridges worlds |
+| **Fern.cpp** | 費倫 | フェルン | Frieren's apprentice | #8 | PipeServer: Named Pipe JSON IPC (109 commands) | The communicator, messenger — bridges worlds |
 | **Sein.cpp** | 贊恩 | ザイン | Priest, journey chronicler | #24 | Logger: 5-category per-process file logging with rotation | The quiet observer who records everything |
 | **Himmel.cpp** | 欣梅爾 | ヒンメル | Hero, remembered forever | #2 | Signatures: 128+ AOB pattern database | The hero's *legacy* — immutable knowledge left for those who follow |
 | **Flamme.cpp** | 弗蘭梅 | フランメ | Ancient master, knowledge keeper | — | HintCache: per-game AOB result caching | Ancient wisdom passed down — accelerates future scans |
@@ -53,6 +53,7 @@ narrative identity resonates with what the module *does*.
 | **Laufen.cpp** | 拉歐芬 | ラオフェン | High-speed-movement mage ("to run") | — | MovementTuning: force per-pawn CMC float knobs (MaxWalkSpeed/GravityScale/JumpZVelocity) × multiplier + re-assert worker | Runs faster than anyone — scales the pawn's movement; the float analogue of Solitar's bool-bit force |
 | **Grausam.cpp** | 格勞薩姆 | グラオザーム | Seven Sages, master of illusion magic | #— | ForegroundLock: MinHook user32!GetForegroundWindow → always report the game's own window as foreground | Master of illusion — casts the illusion that the game is always the foreground app, so `t.IdleWhenNotForeground` / focus-loss pause never fires |
 | **Denken.cpp** | 登肯 | デンケン | Elderly first-class mage, ex-Chancellor | #13 | NativeDisasm: Zydis x64 decode of a native UFunction → `[this+off]` property xref | Reads the machine's own reasoning — decodes what a compiled function actually touches |
+| **Phrase.cpp** | — | フラーゼ | Special Forces captain ("phrase") | — | ScriptDecoder: Blueprint bytecode (`UStruct::Script`) → statements as text, the properties each one reads and writes, and what runs after what | Parses a phrase at a time — the bytecode sibling of Denken, which reads machine code |
 | **Dunste.cpp** | 敦斯特 | ドゥンスト | Exam proctor ("vapors") | — | Fly: no-gravity keyboard-driven 3D flight (CMC MOVE_Flying + Velocity drive) | Vapour — moves through the air with nothing holding it up |
 | **Hemmung.cpp** | 赫姆恩 | ヘムング | — ("inhibition") | — | TimeDilation: hold reflected time-dilation floats at an absolute value | Inhibition — slows the world itself |
 | **Linie.cpp** | 莉妮耶 | リーニエ | Shadow Warrior, copies techniques ("line") | — | LivePEProfiler: per-`UFunction*` fire-count table recorded from the ProcessEvent hook | Watches and records what actually ran — a line drawn through the frame |
@@ -133,6 +134,7 @@ Solide::                    // ForceField — hold a discovered field across eve
 Schlacht::                  // SeeThrough — hide the occluders between camera and view target
 Linie::                     // LivePEProfiler — per-UFunction fire counts from the ProcessEvent hook
 Denken::                    // NativeDisasm — Zydis x64 decode: native UFunction → [this+off] property xref
+Phrase::                    // ScriptDecoder — Blueprint bytecode → statements, property reads/writes, control flow
 Sense::                     // Diagnostics — per-command dispatcher timing + process counters
 Neu::                       // UEnum::Names layout parse (legacy TArray vs UE5.7+ FNameData; header-only)
 Routine::                   // Periodic-worker scaffolding for the six re-assert workers (header-only)
@@ -343,7 +345,7 @@ German spelling.
 
 | Character | 日文名 | File form | Meaning / role | Status | Suggested use |
 |---|---|---|---|---|---|
-| Phrase | フラーゼ | Phrase | Special Forces captain | ⬜ | Parsing / syntax / expression eval |
+| Phrase | フラーゼ | Phrase | Special Forces captain | 🟢 ScriptDecoder | — |
 | Kanone | カノーネ | Kanone | Special Forces ("cannon") | ⬜ | Bulk / heavy blast scan |
 | Neu | ノイ | Neu | Discovers undercover ("new") | 🟢 EnumNames | UEnum::Names parse — legacy `TArray<TPair<FName,int64>>` vs the UE5.7+ FNameData struct-of-arrays disguised at the same offset (`Neu.h`, build 1266) |
 | Weg | ヴェーク | Weg | Magic Special Forces trooper ("way/path") | ⬜ | Routing / path resolution / address-path walk |

@@ -13,6 +13,28 @@ public static class FlyText
     internal const string KeyCollisionOff = "str.TP.FlyCollisionOff";
     internal const string KeyAlreadyFlying = "str.TP.FlyAlreadyFlying";
 
+    internal const string KeyNoWorld = "str.TP.FlyNoWorld";
+    internal const string KeyNoPawn = "str.TP.FlyNoPawn";
+    internal const string KeyNotRecognized = "str.TP.FlyNotRecognized";
+    internal const string KeyNoMovement = "str.TP.FlyNoMovement";
+
+    /// <summary>[FLY-CARD-IN-FORCE-2027-01-01] Why there is nothing to fly, from <c>FlyStatus.Code</c> (Dunste::FlyResult).
+    /// </summary>
+    public static string WhyNot(int code) => code switch
+    {
+        -1 => AobMakerStatus.Say(KeyNoWorld, "no world found yet: connect and scan, then enter gameplay"),
+        -3 => AobMakerStatus.Say(KeyNoPawn, "no pawn: enter gameplay first"),
+        -4 => AobMakerStatus.Say(KeyNotRecognized, "this pawn's movement fields were not recognized"),
+        _ => AobMakerStatus.Say(KeyNoMovement, "no CharacterMovement on this pawn"),
+    };
+
+    /// <summary><see cref="WhyNot"/> as a sentence of its own.</summary>
+    public static string WhyNotLine(int code)
+    {
+        string why = WhyNot(code);
+        return why.Length == 0 ? why : char.ToUpperInvariant(why[0]) + why[1..] + ".";
+    }
+
     /// <summary>EMovementMode's MOVE_Flying.</summary>
     internal const int MoveFlying = 5;
 

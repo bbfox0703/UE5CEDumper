@@ -1388,7 +1388,7 @@ reached:
    against 613 with snapshots. *Was:* **UE4's property model** is not checked live, by decision (2026-10-07); if ever
    needed, UE 4.27.
 
-### 🟡 Live Funcs step 3 — what its live checks did not reach `[LIVEFUNCS-STEP3]` (all but item 2's frame-time trace done, item 3 on 2026-11-18)
+### ✅ Live Funcs step 3 — what its live checks did not reach `[LIVEFUNCS-STEP3]` (all done, item 2 last, on 2027-01-01)
 
 Built in build 3641 (2026-10-08) and proven live on DumperTest58 Shipping: the stacks rig 31/31 (7 recorded), the
 step-2 rig 33/33 and the trace rig 18/18 on the same DLL, and the UI walkthrough on the AOT build (the Stack? column,
@@ -1406,7 +1406,13 @@ the warning and the Standard / Low budget, the Call stack tab, Copy, and ASM thr
    `livefuncs_snap_live.py --stacks --choose "" --plain-s 20 --record-s 30` -- the 60 busiest functions at Linie's
    default budget -- recording mean and max µs a capture, captures a second, calls/s and fps with and without stacks.
    Then D3's re-weigh with that mean, which the maintainer decides (the fixture's mean gives a total of 50 a second).
-2. 🟡 **PARTIAL 2026-10-08 `[LIVEFUNCS-STEP3-AVOWED]`**: in item 1's run the fps overlay read 135-141 throughout,
+2. ✅ **CLOSED 2027-01-01 on 3854**: Avowed, a save loaded, `frame_times_live.py` reading `UWorld::RealTimeSeconds` from
+   outside while `livefuncs_snap_live.py --stacks --choose "" --plain-s 20 --record-s 30` ran (64 functions, 50 captures a
+   second). Median 26.3 ms with stacks and 26.4 ms without, p99 29.2 and 29.1. **No spike once a second**: one hitch in
+   30 s, 54 ms at the moment recording started, where one capture took 25.8 ms. A second recording in the same game had
+   none (its longest capture 3.6 ms), so it is the first read of the unwind data, not the budget: what
+   `LIVEFUNCS-STEP3 B1/E1/P1/O1`'s P1 (preload it) would remove. *Was:* **PARTIAL 2026-10-08
+   `[LIVEFUNCS-STEP3-AVOWED]`**: in item 1's run the fps overlay read 135-141 throughout,
    with stacks and without (real frames: DLSS without frame generation), and a capture never cost more than 241 µs,
    so 200 captures bunched into one frame would add well under a millisecond on average. Still owed: single frame
    times, which an average does not show (a frame-time graph or PresentMon). *Was:* **A once-a-second hitch (the

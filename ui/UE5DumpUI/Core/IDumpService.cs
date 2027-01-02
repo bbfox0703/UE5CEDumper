@@ -102,7 +102,7 @@ public interface IDumpService
         IReadOnlyList<(string Addr, string? ClassAddr)> items,
         int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false,
         bool lean = false, CancellationToken ct = default);
-    Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, int arrayLimit = 64, CancellationToken ct = default);
+    Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, CancellationToken ct = default);
     // newestFirst: scan GObjects from the high (most-recently-allocated) end so
     // the newest runtime spawns survive the limit cap (catch a just-spawned
     // enemy). Default low->high keeps the oldest matches (CDO / class-default /
@@ -116,6 +116,11 @@ public interface IDumpService
     // cap survives once the noise classes ahead of it are excluded. The response
     // carries a full-pool class histogram (ClassHistogram / ClassDistinct) that
     // includes excluded classes so the picker can still untick them.
+    /// <summary>[INVOKE-PICKER-DERIVED] The live objects that ARE of <paramref name="baseClassName"/>: of the class or of
+    /// one derived from it, no template among them. A DLL older than the option answers
+    /// <see cref="FindInstancesAsync"/>'s name test instead, and <see cref="FindInstancesResult.Derived"/> is then false.</summary>
+    Task<FindInstancesResult> FindInstancesDerivedFromAsync(string baseClassName, int limit = Constants.InstancePickerRows, CancellationToken ct = default);
+
     Task<FindInstancesResult> FindInstancesAsync(string className, bool exactMatch = false, int limit = 500, bool newestFirst = false, string nameFilter = "", IReadOnlyList<string>? excludeClasses = null, CancellationToken ct = default);
 
     /// <summary>
@@ -227,6 +232,12 @@ public interface IDumpService
     // Reverse edge: the properties a single UFunction reads/writes.
     Task<FunctionPropRefsResult> WalkFunctionPropsAsync(
         string funcAddr, CancellationToken ct = default);
+
+    /// <summary>A Blueprint function's bytecode as text, one statement a line: <paramref name="limit"/> lines from
+    /// index <paramref name="first"/>.</summary>
+    /// <param name="inlineTemps">Write a temporary that is filled once and read once where it is read.</param>
+    Task<FunctionScriptResult> WalkFunctionScriptAsync(
+        string funcAddr, int first, int limit, bool inlineTemps, CancellationToken ct = default);
 
     // --- Enum Enumeration ---
     Task<List<EnumDefinition>> ListEnumsAsync(CancellationToken ct = default);
@@ -546,6 +557,9 @@ public interface IDumpService
     ///     class: a dialog that stays open keeps its address while the game frees the object and reuses the slot.
     ///     Null = no check. The DLL also applies it to an object picked by <paramref name="className"/>, and it is class
     ///     equality, not derivation: a caller sending a class name should not send it.</param>
+    /// <param name="classPath">[INVOKE-CLASS-PATH-2027-01-01] The full path of the class <paramref name="className"/>
+    ///     names. Two loaded classes can share a short name; with the path the DLL takes an object of this one, and
+    ///     refuses when no class is there. An older DLL ignores it and goes by the name.</param>
     Task<InvokeFunctionResult> InvokeFunctionAsync(
         string funcName,
         string? instanceAddr = null,
@@ -555,6 +569,7 @@ public interface IDumpService
         bool directCall = false,
         IReadOnlyList<InvokeStringParam>? stringParams = null,
         string? expectClassAddr = null,
+        string? classPath = null,
         CancellationToken ct = default);
 
     /// <summary>

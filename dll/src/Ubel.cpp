@@ -2614,6 +2614,42 @@ static void ReadFuncFlagsAndParams(uintptr_t funcAddr, FunctionInfo& fi) {
     }
 }
 
+static uintptr_t ParamSlotObject(uintptr_t prop, const std::string& typeName);   // defined with the parameter names below
+
+// Can this parameter be a random stream? Yes as well for a struct that cannot be named.
+static bool MayBeRandomStream(uintptr_t prop) {
+    const std::string type = DynOff::bUseFProperty ? GetFieldTypeName(prop) : GetUPropertyTypeName(prop);
+    if (type != "StructProperty") return false;
+    const uintptr_t layout = ParamSlotObject(prop, type);
+    return !layout || GetName(layout) == "RandomStream";
+}
+
+bool ReadAssignedArgs(uintptr_t funcAddr, uint64_t& outs, uint64_t& constRefs) {
+    constexpr uint64_t CPF_ConstParm = 0x0002, CPF_Parm = 0x0080, CPF_OutParm = 0x0100, CPF_ReturnParm = 0x0400;
+    outs = constRefs = 0;
+    const bool fprop = DynOff::bUseFProperty;
+    uintptr_t cur = 0;
+    if (!funcAddr || !Macht::ReadSafe(funcAddr + (fprop ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN), cur))
+        return false;
+    if (fprop) cur = DynOff::StripFFieldTag(cur);
+    for (int arg = 0, seen = 0; cur != 0; ++seen) {
+        uint64_t flags = 0;
+        uintptr_t next = 0;
+        if (seen >= 256 || (fprop && DynOff::IsFFieldVariantUObject(cur))
+            || !Macht::ReadSafe<uint64_t>(cur + (fprop ? DynOff::FPROPERTY_FLAGS : DynOff::UPROPERTY_FLAGS), flags))
+            return false;
+        if (!(flags & CPF_Parm)) break;            // a Blueprint function's locals follow its parameters
+        if (!(flags & CPF_ReturnParm)) {
+            if (arg >= 64) return false;
+            if (flags & CPF_OutParm) (flags & CPF_ConstParm && !MayBeRandomStream(cur) ? constRefs : outs) |= 1ull << arg;
+            ++arg;
+        }
+        if (!Macht::ReadSafe(cur + (fprop ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT), next)) return false;
+        cur = fprop ? DynOff::StripFFieldTag(next) : next;
+    }
+    return true;
+}
+
 // Resolve a single UFunction* to its (name, fullName, flags, numParms, parmsSize).
 // Validates the meta-class name == "Function" first — this guards against stale/
 // recycled pointers (e.g. a UFunction* recorded by the Live PE profiler whose slot

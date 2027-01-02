@@ -231,6 +231,7 @@ set(UE5_COMMON_SOURCES
     src/Mimic.cpp
     src/Flamme.cpp
     src/Denken.cpp
+    src/Phrase.cpp
     src/Wirbel.cpp
     src/Solitar.cpp
     src/Laufen.cpp
@@ -725,6 +726,7 @@ if(BUILD_DLL_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Ubel.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Radar.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Denken.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Phrase.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Flamme.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Aura.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Genau.cpp
@@ -1084,6 +1086,28 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(sense_stats_test)
     target_link_libraries(sense_stats_test PRIVATE Psapi)
 
+    # ---- aura_script_test: what the DLL says of a Blueprint function (Aura.cpp over Phrase.cpp), in the laid-out world
+    add_executable(aura_script_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/aura_script_test.cpp)
+    if(MSVC)
+        set_property(TARGET aura_script_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(aura_script_test PRIVATE /utf-8 /W3 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(aura_script_test)
+    target_link_libraries(aura_script_test PRIVATE ue5_testcore)
+
+    # ---- phrase_script_test: Blueprint bytecode into statements (Phrase.cpp), over scripts written into the test -----
+    add_executable(phrase_script_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/phrase_script_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Phrase.cpp
+    )
+    if(MSVC)
+        set_property(TARGET phrase_script_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(phrase_script_test PRIVATE /utf-8 /W4 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(phrase_script_test)
+
     # ---- heiter_entry_test: the DLL's entry point and auto-start (Heiter.cpp), injected and proxy flavour -------------
     # Each flavour is a DLL whose DllMain is Heiter's own, so the loader runs it, under its lock, as in a game. What it
     # starts is faked in the fixture and recorded by the test. /EHa as the DLL compiles Heiter.cpp.
@@ -1128,6 +1152,7 @@ if(BUILD_DLL_TESTS)
     #   * Zydis (Denken) and version.lib (Genau's PE version-info reads).
     add_executable(dll_core_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/dll_core_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Phrase.cpp   # Aura.cpp reads a script through it
     )
 
     target_include_directories(dll_core_test PRIVATE

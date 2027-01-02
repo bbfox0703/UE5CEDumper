@@ -1289,4 +1289,8 @@ public:
 	/// variable of one name, a bool that is a whole byte, and names that start with a Chinese character. Empty when the
 	/// package was cooked without them.
 	UPROPERTY() TArray<TObjectPtr<AActor>> BpFieldActors;
+	/// [FTEXT-DISPLAYED-2026-12-23] A text from a string table ("From the table 54"), and one that is not ("Not from a
+	/// table 54"): the two keep their string in different places.
+	UPROPERTY() FText Text_Table;
+	UPROPERTY() FText Text_Plain;
 };

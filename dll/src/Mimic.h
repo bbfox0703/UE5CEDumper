@@ -72,7 +72,7 @@ enum Cmd : int32_t {
                               //             [0..47]   6 doubles X,Y,Z,Pitch,Yaw,Roll
                               //             [48..175] mapName (null-terminated)
                               //             [176]     u8 source (0 raw / 1 invoke)
-                              //             [177]     u8 tier (1 invoke / 2 raw write)
+                              //             [177]     u8 tier (1 invoke / 2 raw write / 0 not there)
                               //             [178]     u8 pose flags (contract 4+): bit0 = the
                               //                       pose came from the raw parent-relative
                               //                       fallback (NOT world coords); bit1 =

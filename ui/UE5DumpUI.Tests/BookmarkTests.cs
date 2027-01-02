@@ -1107,6 +1107,243 @@ public class BookmarkTests
         Assert.Contains("did not restore", vm.StatusText);
     }
 
+    // [BOOKMARK-DT-RESTART-2027-01-01] A game restart moves every object. A table opened by its address has no live root
+    // above it, but it is a named asset: it is found again by class and name, and its row by the row's name.
+
+    /// <summary>The game after a restart: nothing answers at a saved address, and the tables are where
+    /// <see cref="Tables"/> says.</summary>
+    private sealed class RestartedDump : StubDumpService
+    {
+        public List<InstanceResult> Tables = new() { new() { Address = "0xBEEF0", Name = "DT_Items", ClassName = "DataTable" } };
+        public string RowStruct = "FItemRow";
+        public bool Aborted;
+        public GameEngineResult Engine = new();
+        public override Task<GameEngineResult> ResolveGameEngineAsync(CancellationToken ct = default) => Task.FromResult(Engine);
+        public readonly List<string> RowWalks = new();
+        public readonly List<(string Class, bool Exact, string Name)> Searches = new();
+        public TaskCompletionSource? SearchGate;
+        public List<string> RowNames = new() { "Axe", "Sword", "Shield" };   // one row was added in front since
+
+        public override async Task<FindInstancesResult> FindInstancesAsync(string className, bool exactMatch = false, int limit = 500,
+            bool newestFirst = false, string nameFilter = "", IReadOnlyList<string>? excludeClasses = null, CancellationToken ct = default)
+        {
+            Searches.Add((className, exactMatch, nameFilter));
+            if (SearchGate != null) await SearchGate.Task;
+            return new FindInstancesResult { Instances = Tables, Aborted = Aborted };
+        }
+
+        public override Task<DataTableWalkResult> WalkDataTableRowsAsync(
+            string addr, int offset = 0, int limit = 64, CancellationToken ct = default)
+        {
+            RowWalks.Add(addr);
+            if (Tables.All(t => t.Address != addr)) throw new InvalidOperationException("not a DataTable (class=Actor)");
+            return Task.FromResult(new DataTableWalkResult
+            {
+                RowCount = RowNames.Count, RowStructName = RowStruct, RowStructAddr = "0x6700", RowMapOffset = 0x30, Stride = 24, FNameSize = 8,
+                Rows = RowNames.Select((name, i) => new DataTableRowInfo
+                {
+                    SparseIndex = i, RowName = name, DataAddr = $"0x{0x8000 + i * 0x100:X}", Fields = new(),
+                }).Skip(offset).Take(limit).ToList(),
+            });
+        }
+    }
+
+    private static (RestartedDump Dump, LiveWalkerViewModel Vm, BookmarkSlot Slot) Restarted(bool onTheRow = false)
+    {
+        var dump = new RestartedDump();
+        dump.RegisterStruct("0x8100", new InstanceWalkResult
+        {
+            Address = "0x8100", Name = "FItemRow", ClassName = "FItemRow", ClassAddr = "0x6700",
+            Fields = new() { new() { Name = "Damage", Offset = 0x8, TypeName = "IntProperty", TypedValue = "7" } },
+        });
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        var slot = vm.BookmarkSlots[0];
+        FillDataTableSlot(slot);
+        if (onTheRow)
+        {
+            slot.SavedBreadcrumbs.Add(new BreadcrumbItem
+            {
+                Address = "0x1000", Label = "[0] Sword (FItemRow)", FieldName = "[0] Sword", FieldOffset = 0x8, ClassAddr = "0x5700",
+            });
+            slot.SavedAddress = "0x1000";
+            slot.SavedClassName = "FItemRow";
+        }
+        return (dump, vm, slot);
+    }
+
+    [Fact]
+    public async Task AfterARestart_ATableIsFoundAgainByItsName()
+    {
+        var (dump, vm, slot) = Restarted();
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("loaded", vm.StatusText);
+        Assert.Equal("DataTable<FItemRow>", vm.CurrentClassName);
+        Assert.Contains(vm.Fields, f => f.Name == "[1] Sword");
+        Assert.All(vm.Breadcrumbs, b => Assert.Equal("0xBEEF0", b.Address));
+        Assert.Equal("RowMap [3 x FItemRow]", vm.Breadcrumbs[^1].Label);   // what it holds now
+        Assert.Equal(("DataTable", "DT_Items"), (dump.Searches.Single().Class, dump.Searches.Single().Name));
+    }
+
+    [Fact]
+    public async Task AfterARestart_ARowIsFoundAgainByItsName()
+    {
+        var (_, vm, slot) = Restarted(onTheRow: true);
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("loaded", vm.StatusText);
+        Assert.Contains(vm.Fields, f => f.Name == "Damage");
+        var row = vm.Breadcrumbs[^1];
+        Assert.Equal(("0x8100", "0x6700", "[1] Sword", "[1] Sword (FItemRow)", 32), (row.Address, row.ClassAddr, row.FieldName, row.Label, row.FieldOffset));
+        await vm.GoBackCommand.ExecuteAsync(null);
+        Assert.Contains(vm.Fields, f => f.Name == "[0] Axe");
+    }
+
+    [Theory]
+    [InlineData("other struct")]
+    [InlineData("two of the name")]
+    [InlineData("none of the name")]
+    [InlineData("search cut short")]
+    [InlineData("row removed")]
+    public async Task AfterARestart_ATableThatCannotBeToldApartIsNotGuessed(string why)
+    {
+        var (dump, vm, slot) = Restarted(onTheRow: why == "row removed");
+        switch (why)
+        {
+            case "other struct": dump.RowStruct = "FOtherRow"; break;
+            case "two of the name": dump.Tables.Add(new() { Address = "0xCAFE0", Name = "DT_Items", ClassName = "DataTable" }); break;
+            case "none of the name": dump.Tables = new() { new() { Address = "0xBEEF0", Name = "DT_Items_Old", ClassName = "DataTable" } }; break;
+            case "search cut short": dump.Aborted = true; break;
+            case "row removed": slot.SavedBreadcrumbs[^1] = new() { Address = "0x1000", Label = "[5] Spear", FieldName = "[5] Spear", ClassAddr = "0x5700" }; break;
+        }
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.DoesNotContain("loaded", vm.StatusText);
+        Assert.Contains("DataTable", vm.StatusText);
+        Assert.DoesNotContain(vm.Fields, f => f.Name.Contains("Sword"));
+    }
+
+    [Fact]
+    public async Task AfterARestart_TheTablesOwnFieldsAreFoundAgainToo()
+    {
+        var (dump, vm, slot) = Restarted();
+        dump.RegisterStruct("0xBEEF0", new InstanceWalkResult
+        {
+            Address = "0xBEEF0", Name = "DT_Items", ClassName = "DataTable",
+            Fields = new() { new() { Name = "RowStruct", Offset = 0x28, TypeName = "ObjectProperty", PtrAddress = "0x6700" } },
+        });
+        slot.SavedBreadcrumbs = new() { new() { Address = "0xDA7A", Label = "DT_Items", FieldName = "Custom", TargetClassName = "DataTable", IsPointerDeref = true } };
+        slot.SavedClassName = "DataTable";
+        slot.SavedObjectName = "DT_Items";
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("loaded", vm.StatusText);
+        Assert.Equal("0xBEEF0", vm.CurrentAddress);
+        Assert.Contains(vm.Fields, f => f.Name == "RowStruct");
+    }
+
+    [Fact]
+    public async Task AfterARestart_ARowPushedPastTheFirstPageIsFound()
+    {
+        var (dump, vm, slot) = Restarted(onTheRow: true);
+        dump.RowNames = Enumerable.Range(0, 700).Select(i => $"Filler{i}").Append("Sword").ToList();
+        var at = $"0x{0x8000 + 700 * 0x100:X}";
+        dump.RegisterStruct(at, new InstanceWalkResult { Address = at, Name = "FItemRow", ClassName = "FItemRow", ClassAddr = "0x6700",
+            Fields = new() { new() { Name = "Damage", Offset = 0x8, TypeName = "IntProperty", TypedValue = "7" } } });
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("loaded", vm.StatusText);
+        Assert.Equal((at, "[700] Sword"), (vm.Breadcrumbs[^1].Address, vm.Breadcrumbs[^1].FieldName));
+    }
+
+    [Fact]
+    public async Task AfterARestart_TheSelectedRowAndTheScrollFollowTheRowsName()
+    {
+        var (_, vm, slot) = Restarted();
+        slot.SavedSelectedFields = new() { new("[0] Sword", 0x8), new("[9] Gone", 0xE0) };
+        slot.SavedTopRow = new("[1] Shield", 0x20);
+        IReadOnlyList<BookmarkFieldRef>? sel = null;
+        BookmarkFieldRef? top = null;
+        vm.RestoreBookmarkView += (s, t, _) => { sel = s; top = t; };
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Equal(new("[1] Sword", 32), sel![0]);
+        Assert.Equal(new("[2] Shield", 56), top);
+        Assert.Equal("[0] Sword", slot.SavedSelectedFields[0].Name);   // the slot itself is not rewritten
+    }
+
+    /// <summary>A name is compared without case in the engine, and a shipped game shows the spelling it met first in that
+    /// run.</summary>
+    [Fact]
+    public async Task AfterARestart_ANameSpelledInAnotherCaseIsTheSameName()
+    {
+        var (dump, vm, slot) = Restarted(onTheRow: true);
+        dump.Tables = new() { new() { Address = "0xBEEF0", Name = "dt_items", ClassName = "DataTable" } };
+        dump.RowNames = new() { "axe", "SWORD" };
+        dump.RowStruct = "fitemrow";
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("loaded", vm.StatusText);
+        Assert.Equal("0x8100", vm.Breadcrumbs[^1].Address);
+    }
+
+    [Fact]
+    public async Task ANavigationMadeWhileTheTableIsSearchedForStays()
+    {
+        var (dump, vm, slot) = Restarted();
+        dump.RegisterStruct("0xA0", new InstanceWalkResult { Address = "0xA0", Name = "Hero", ClassName = "Pawn",
+            Fields = new() { new() { Name = "Health", Offset = 0x8, TypeName = "FloatProperty" } } });
+        dump.SearchGate = new TaskCompletionSource();
+
+        var loading = vm.LoadBookmarkCommand.ExecuteAsync(slot);
+        await vm.NavigateToAddressCommand.ExecuteAsync("0xA0");
+        dump.SearchGate.SetResult();
+        await loading;
+
+        Assert.Equal("0xA0", vm.CurrentAddress);
+        Assert.Equal("0xA0", Assert.Single(vm.Breadcrumbs).Address);
+        Assert.Contains(vm.Fields, f => f.Name == "Health");
+    }
+
+    [Fact]
+    public async Task OfTwoTablesOfOneName_TheOneAtTheSavedAddressIsTheBookmark()
+    {
+        var (dump, vm, slot) = Restarted();
+        dump.Tables.Add(new() { Address = "0xDA7A", Name = "DT_Items", ClassName = "DataTable" });
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("loaded", vm.StatusText);
+        Assert.Equal("0xDA7A", vm.Breadcrumbs[^1].Address);
+    }
+
+    [Fact]
+    public async Task AfterARestart_ATableReachedFromTheEngineIsFollowedThere()
+    {
+        var (dump, vm, slot) = Restarted(onTheRow: true);
+        dump.Engine = new GameEngineResult { Found = true, Address = "0xE0" };
+        dump.RegisterStruct("0xE0", new InstanceWalkResult
+        {
+            Address = "0xE0", Name = "GameEngine_0", ClassName = "GameEngine",
+            Fields = new() { new() { Name = "Items", Offset = 0x100, TypeName = "ObjectProperty", PtrAddress = "0xBEEF0", PtrClassName = "DataTable" } },
+        });
+        slot.SavedBreadcrumbs.Insert(0, new() { Address = "0xE1", Label = "GameEngine", FieldName = "GameEngine", IsPointerDeref = true });
+        slot.SavedBreadcrumbs[1] = new() { Address = "0xDA7A", Label = "DT_Items", FieldName = "Items", FieldOffset = 0x100, IsPointerDeref = true };
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("loaded", vm.StatusText);
+        Assert.Equal(new[] { "0xE0", "0xBEEF0", "0xBEEF0", "0x8100" }, vm.Breadcrumbs.Select(b => b.Address));
+        Assert.Empty(dump.Searches);
+    }
+
     [Fact]
     public async Task DataTableViewBookmark_InSession_UsesItsCachedRows()
     {

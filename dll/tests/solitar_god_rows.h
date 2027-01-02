@@ -83,7 +83,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
      OFF 0, reads 0, state 0: wanted 0 live 0: FF)~~" },
     { "writes.many",
       R"~~(ON 1, reads -4, state 0: wanted 1 live -1 unresolved, wanted: FF 01 01 00 00
-     OFF 0, reads -4, state 0: wanted 0 live -1 unresolved: 00 00 00 00 00
+     OFF 1, reads -4, state 0: wanted 0 live -1 unresolved: FF 00 00 00 00
   trainer 0, 16)~~" },
     { "writes.names",
       R"~~(ON 1, reads 1, state 0: wanted 1 live 1, wanted: 29 00
@@ -109,10 +109,10 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
      OFF 0, reads -4, state 0: wanted 0 live -1 unresolved: FB)~~" },
     { "writes.refused.another-name.is-so-already",
       R"~~(ON 1, reads -4, state 0: wanted 1 live -1 unresolved, wanted: FF
-     OFF -10, reads -4, state 0: wanted 0 live -1 unresolved: FF)~~" },
+     OFF 1, reads -4, state 0: wanted 0 live -1 unresolved: FF)~~" },
     { "writes.refused.is-so-already",
       R"~~(ON 1, reads 1, state 0: wanted 1 live 1, wanted: FB
-     OFF -10, reads 1, state 0: wanted 0 live 1: FB)~~" },
+     OFF 1, reads 1, state 0: wanted 0 live 1: FB)~~" },
     { "writes.unreadable",
       R"~~(ON -4, reads -4, state 0: wanted 1 live -1 unresolved, wanted: 00
      OFF -4, reads -4, state 0: wanted 0 live -1 unresolved: 00)~~" },

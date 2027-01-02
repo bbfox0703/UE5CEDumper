@@ -2784,6 +2784,12 @@ extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc,
     return CallProcessEventRouted(instance, ufunc, params, paramsSize, false);
 }
 
+// The same call for a caller that reports a -5 as "nothing happened": the request never runs once its wait is over.
+extern "C" int32_t UE5_CallProcessEventOrDrop(uintptr_t instance, uintptr_t ufunc,
+                                              uintptr_t params, uint32_t paramsSize) {
+    return CallProcessEventRouted(instance, ufunc, params, paramsSize, /*dropIfAbandoned=*/true, nullptr);
+}
+
 extern "C" bool UE5_IsGameThreadHookActive() { return Stark::IsHookActive(); }
 
 int32_t UE5_CallProcessEvent(uintptr_t instance, uintptr_t ufunc, uintptr_t params) {

@@ -2,8 +2,8 @@
   "_about": "The last upstream commit reviewed for each compiled-in submodule, and the verdict. The reasoning, the measurements and what reopens each verdict are in docs/vendor-pin-reviews.md; sync_tools.ps1 reads this file and prints how many upstream commits are newer than reviewed_upstream. Move a SHA only together with a new dated entry in that doc.",
   "minhook": {
     "pin": "1e2fe868bfae031db0013b4a51b73bd294ec23d6",
-    "reviewed_upstream": "6c159f4e551edaff1bc00b4dd267fa53bfabca74",
-    "reviewed_on": "2026-12-22",
+    "reviewed_upstream": "e1a9a8dc1cb777e789fe310bdf11928f86dbc81a",
+    "reviewed_on": "2026-12-31",
     "verdict": "HOLD (pinned at 1e2fe86 since build 3782)",
     "record": "docs/vendor-pin-reviews.md#minhook"
   },

@@ -39,6 +39,8 @@
 // Frieren exports reused internally (extern "C" must live at global scope).
 extern "C" int32_t   UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc,
                                             uintptr_t params, uint32_t paramsSize);
+extern "C" int32_t   UE5_CallProcessEventOrDrop(uintptr_t instance, uintptr_t ufunc,
+                                                uintptr_t params, uint32_t paramsSize);
 extern uintptr_t g_cachedGWorld;   // &GWorld — deref once for UWorld*
 
 namespace {
@@ -59,6 +61,10 @@ Marker s_markers[Grimoire::TELEPORT_SLOTS];
 // coordinates). Never user saved; recalled one-way via Wirbel::RecallLast so a
 // bad teleport is undoable.
 Marker s_lastMarker;
+
+// A setter of the jump under way failed without proving that the pawn stayed: it is still queued, or it faulted inside
+// the game, possibly after the move. Under s_opMutex; cleared by SaveLastImpl, set by InvokeMove.
+bool s_jumpMayMovePawn = false;
 
 // BugIt slot — a single user-triggered pose stored by Wirbel::BugItSave and
 // recalled by Wirbel::BugItGo (UE BugIt/BugItGo semantics). Distinct from the
@@ -257,6 +263,24 @@ bool ReturnedTrue(const FunctionInfo& fi, const std::vector<uint8_t>& buf) {
     return UE5_CallProcessEventEx(instance, fi.address,
                                   reinterpret_cast<uintptr_t>(buf.data()),
                                   static_cast<uint32_t>(buf.size()));
+}
+
+// What a ProcessEvent call that faulted answers, through the queue and directly.
+constexpr int32_t kInvokeFaulted = -4;
+
+// Invoke for a setter that moves the pawn. [TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]
+// Free pawn: a call that timed out stays queued, and lands where the raw write put the pawn -- with the transform
+// update that write cannot do. Attached pawn: there is no raw write, so the jump is refused, and a call that ran later
+// would move a pawn its caller was told had not moved.
+[[nodiscard]] int32_t InvokeMove(uintptr_t instance, const FunctionInfo& fi, std::vector<uint8_t>& buf, bool attached) {
+    if (buf.empty()) buf.resize(1, 0);
+    const int32_t rc = attached
+        ? UE5_CallProcessEventOrDrop(instance, fi.address, reinterpret_cast<uintptr_t>(buf.data()),
+                                     static_cast<uint32_t>(buf.size()))
+        : Invoke(instance, fi, buf);
+    const bool stillQueued = !attached && rc == Stark::kInvokeTimedOutStillQueued;
+    if (stillQueued || rc == kInvokeFaulted) s_jumpMayMovePawn = true;
+    return rc;
 }
 
 // Extract a world-space point from a packed FHitResult out-param using the
@@ -558,7 +582,7 @@ void SetCmcMode(uintptr_t cmc, uint8_t mode) {
 
 // Pack + invoke AActor::K2_SetActorLocation(target, bSweep=false, bTeleport=true).
 // Returns true when the invoke ran and reported success.
-bool InvokeSetActorLocation(uintptr_t pawn, const double xyz[3]) {
+bool InvokeSetActorLocation(uintptr_t pawn, const double xyz[3], bool attached) {
     FunctionInfo fi;
     if (!FindFunc(Ubel::GetClass(pawn), "K2_SetActorLocation", fi) || Ubel::ParamBufferSize(fi) == 0)
         return false;
@@ -566,7 +590,7 @@ bool InvokeSetActorLocation(uintptr_t pawn, const double xyz[3]) {
     if (!WriteVecParam(buf, fi, "NewLocation", xyz)) return false;
     WriteBoolParam(buf, fi, "bSweep", false);
     WriteBoolParam(buf, fi, "bTeleport", true);
-    return Invoke(pawn, fi, buf) == 0 && ReturnedTrue(fi, buf);
+    return InvokeMove(pawn, fi, buf, attached) == 0 && ReturnedTrue(fi, buf);
 }
 
 // Teleport via the ROOT COMPONENT's K2_SetWorldLocation (or K2_SetRelativeLocation
@@ -589,7 +613,7 @@ bool TeleportViaComponent(const Chain& c, const double xyz[3]) {
             if (!WriteVecParam(buf, fi, "NewLocation", xyz)) continue;
             WriteBoolParam(buf, fi, "bSweep", false);
             WriteBoolParam(buf, fi, "bTeleport", true);
-            if (Invoke(c.root, fi, buf) == 0 && ReturnedTrue(fi, buf)) {
+            if (InvokeMove(c.root, fi, buf, attached) == 0 && ReturnedTrue(fi, buf)) {
                 LOG_INFO("Teleport: %s invoked OK on RootComponent 0x%llX -> (%.1f, %.1f, %.1f)",
                          n, (unsigned long long)c.root, xyz[0], xyz[1], xyz[2]);
                 return true;
@@ -1048,7 +1072,8 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
             WriteBoolParam(buf, fi, "bTeleport", true);
         }
         if (packed) {
-            int32_t r = Invoke(c.pawn, fi, buf);
+            int32_t r = InvokeMove(c.pawn, fi, buf,
+                                   c.attachParentOff >= 0 && ReadPtrAt(c.root, c.attachParentOff) != 0);
             if (r == 0 && ReturnedTrue(fi, buf)) {
                 moved = true;
                 LOG_INFO("Teleport: %s invoked OK on pawn 0x%llX -> (%.1f, %.1f, %.1f)",
@@ -1077,6 +1102,12 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
 
     bool attachedForWrite = (c.attachParentOff >= 0)
                             && ReadPtrAt(c.root, c.attachParentOff) != 0;
+    if (!moved && attachedForWrite) {
+        // [TELEPORT-NOT-THERE-2027-01-01] An attached root's RelativeLocation is its offset from the parent: the world
+        // position written there would put the pawn somewhere else, so nothing is written.
+        LOG_WARN("Teleport: no setter moved the pawn and it is attached -- no raw write, nothing moved");
+        return haveFn ? TP_ERR_INVOKE : TP_ERR_REFLECTION;
+    }
     if (!moved) {
         tier = 2;
         uint8_t raw[24] = {};
@@ -1087,10 +1118,8 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
         LOG_WARN("Teleport: tier-2 raw RelativeLocation write (no transform update "
                  "— may not move the visual)");
         // Deep force: with no K2 setter, also rewrite the cached world transform
-        // (ComponentToWorld) so the renderer/CMC actually move. World==relative
-        // only when not attached.
-        if (!attachedForWrite)
-            DeepForceWorldPos(c, oldPos, xyz);
+        // (ComponentToWorld) so the renderer/CMC actually move.
+        DeepForceWorldPos(c, oldPos, xyz);
     }
     if (tierOut) *tierOut = tier;
 
@@ -1106,6 +1135,7 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
     // K2_GetActorLocation is unreliable on some games (it can return
     // (0,0,0)), so trust rawRel in that case. Only when attached do we need
     // K2_GetActorLocation (rawRel would be parent-relative then).
+    // False when the answer is an attached pawn's parent-relative numbers, which say nothing of where it stands.
     auto currentWorld = [&](double out[3]) {
         double rawRel[3] = {};
         ReadVec3Mem(c.root + static_cast<uintptr_t>(c.relLocOff), c.relLocSize, rawRel);
@@ -1113,6 +1143,7 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
         bool gotWorld = GetActorWorld(c.pawn, world);
         if (attached && gotWorld) { out[0]=world[0]; out[1]=world[1]; out[2]=world[2]; }
         else { out[0]=rawRel[0]; out[1]=rawRel[1]; out[2]=rawRel[2]; }
+        return !attached || gotWorld;
     };
 
     constexpr double kReachedEps = 60.0;   // ~ capsule radius
@@ -1141,7 +1172,7 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
         // deep-force the cached world transform as a fallback. Never gate the
         // component setter on the actor setter's result: a false success would skip
         // the one call that refreshes the visual.
-        InvokeSetActorLocation(c.pawn, xyz);
+        InvokeSetActorLocation(c.pawn, xyz, attached);
         TeleportViaComponent(c, xyz);                // refresh ComponentToWorld + children
         if (!attached) {                              // raw write (world==relative)
             uint8_t raw[24] = {};
@@ -1155,10 +1186,13 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
             DeepForceWorldPos(c, oldPos, xyz);
         }
         SetCmcMode(cmc, 3);                          // MOVE_Falling — re-ground
-        InvokeSetActorLocation(c.pawn, xyz);         // re-assert after thaw…
+        InvokeSetActorLocation(c.pawn, xyz, attached);   // re-assert after thaw…
         TeleportViaComponent(c, xyz);                // …and re-refresh the transform
-        currentWorld(cur);
-        if (dist3(cur, xyz) <= kReachedEps)
+        const bool known = currentWorld(cur);
+        const bool there = dist3(cur, xyz) <= kReachedEps;
+        // [TELEPORT-NOT-THERE-2027-01-01] The calls ran, so the code stays 0; tier 0 says the pawn is not there.
+        if (known && !there && tierOut) *tierOut = 0;
+        if (there)
             LOG_INFO("Teleport: CMC-freeze force succeeded -> cur=(%.1f,%.1f,%.1f)",
                      cur[0], cur[1], cur[2]);
         else
@@ -1378,8 +1412,15 @@ int32_t RecallTo(const Pose& p, bool restoreRot, uint8_t* tierOut) {
 // failed/unwanted teleport can be undone via Wirbel::RecallLast. Best-effort: an
 // unreadable pose (menu / no pawn) leaves the previous last position intact, and
 // the about-to-run teleport will fail on its own. Caller MUST already hold
-// s_opMutex (uses the lock-free GetPoseImpl, not the public GetPose export).
-void SaveLastImpl() {
+// s_opMutex (uses the lock-free GetPoseImpl, not the public GetPose export), and
+// hands the returned UndoPoint to EndJump with the jump's result.
+struct UndoPoint {
+    Marker before;         // the slot as it was
+    bool stored = false;   // this jump replaced it
+};
+[[nodiscard]] UndoPoint SaveLastImpl() {
+    s_jumpMayMovePawn = false;
+    UndoPoint undo{ s_lastMarker, false };
     Marker m{};
     const bool readOk =
         GetPoseImpl(m.P, m.MapName, sizeof(m.MapName), nullptr, nullptr, &m.ParentRelative) == TP_OK;
@@ -1390,12 +1431,23 @@ void SaveLastImpl() {
             LOG_WARN("Teleport: last position NOT updated -- the pose before this jump came from a PARENT-RELATIVE "
                      "read (%.1f, %.1f, %.1f), not world coordinates; Recall last keeps the previous one",
                      m.P.X, m.P.Y, m.P.Z);
-        return;
+        return undo;
     }
     m.Valid = true;
     s_lastMarker = m;
+    undo.stored = true;
     LOG_INFO("Teleport: last position auto-saved (%.1f, %.1f, %.1f) map='%s'",
              m.P.X, m.P.Y, m.P.Z, m.MapName);
+    return undo;
+}
+
+// The jump is over. One that failed and moved nothing is not a jump: "Recall last" still returns to the place before the
+// previous one. Where a setter may still move the pawn, or may have, the slot keeps the pose before this jump.
+// [TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]
+void EndJump(const UndoPoint& undo, int32_t rc) {
+    if (rc == TP_OK || !undo.stored || s_jumpMayMovePawn) return;
+    s_lastMarker = undo.before;
+    LOG_INFO("Teleport: last position put back -- the jump failed (rc=%d) and moved nothing", rc);
 }
 
 } // namespace
@@ -1564,16 +1616,19 @@ int32_t RecallMarker(int32_t slot, bool force, uint8_t* tierOut) {
         LOG_WARN("Teleport: recall %d refused — map '%s' != marker map '%s'",
                  slot, cur, m.MapName);
     if (refusal != TP_OK) return refusal;
-    SaveLastImpl();   // remember where we were, in case this recall goes wrong
+    const UndoPoint undo = SaveLastImpl();   // remember where we were, in case this recall goes wrong
     int32_t rc = RecallTo(m.P, /*restoreRot=*/true, tierOut);
+    EndJump(undo, rc);
     LOG_INFO("Teleport: recall %d -> rc=%d", slot, rc);
     return rc;
 }
 
 int32_t RecallExplicit(const Pose& pose, bool hasRot, uint8_t* tierOut, bool keepUndo) {
     std::lock_guard<std::mutex> lock(s_opMutex);
-    if (!keepUndo) SaveLastImpl();   // remember where we were, in case this BugItGo goes wrong
+    UndoPoint undo;
+    if (!keepUndo) undo = SaveLastImpl();   // remember where we were, in case this BugItGo goes wrong
     int32_t rc = RecallTo(pose, hasRot, tierOut);
+    EndJump(undo, rc);
     LOG_INFO("Teleport: explicit recall (%.1f, %.1f, %.1f) rot=%d keep_undo=%d -> rc=%d",
              pose.X, pose.Y, pose.Z, hasRot ? 1 : 0, keepUndo ? 1 : 0, rc);
     return rc;
@@ -1761,8 +1816,9 @@ int32_t TeleportToCursor(double zOffset, int32_t traceChannel,
         outHit->Z = impact[2];
     }
     double dest[3] = { impact[0], impact[1], impact[2] + zOffset };
-    SaveLastImpl();   // remember where we were, in case this cursor jump goes wrong
+    const UndoPoint undo = SaveLastImpl();   // remember where we were, in case this cursor jump goes wrong
     rc = TeleportPawnTo(c, dest, nullptr, /*preferTeleportTo=*/true, tierOut);
+    EndJump(undo, rc);
     if (rc != TP_OK) return rc;
     StopMovement(c);
     LOG_INFO("Teleport: cursor -> (%.1f, %.1f, %.1f) center=%d",
@@ -1833,8 +1889,9 @@ int32_t BugItGo(uint8_t* tierOut) {
                  "not world coordinates; nothing moved", s_bugItMarker.P.X, s_bugItMarker.P.Y, s_bugItMarker.P.Z);
     if (refusal != TP_OK) return refusal;   // TP_ERR_EMPTY_MARKER: no BugIt yet -> no-op
     Marker m = s_bugItMarker;
-    SaveLastImpl();   // BugItGo is a jump -> record the undo point first
+    const UndoPoint undo = SaveLastImpl();   // BugItGo is a jump -> record the undo point first
     int32_t rc = RecallTo(m.P, /*restoreRot=*/true, tierOut);
+    EndJump(undo, rc);
     LOG_INFO("Teleport: BugItGo (%.1f, %.1f, %.1f) -> rc=%d",
              m.P.X, m.P.Y, m.P.Z, rc);
     return rc;
@@ -1870,8 +1927,9 @@ int32_t TeleportRelative(double distance, bool horizontalOnly, Pose& outNewPose,
     double dest[3] = { cur.X + fwd[0] * distance,
                        cur.Y + fwd[1] * distance,
                        cur.Z + fwd[2] * distance };
-    SaveLastImpl();   // remember the pre-jump pose so RecallLast can undo it
+    const UndoPoint undo = SaveLastImpl();   // remember the pre-jump pose so RecallLast can undo it
     rc = TeleportPawnTo(c, dest, nullptr, /*preferTeleportTo=*/false, tierOut);
+    EndJump(undo, rc);
     if (rc != TP_OK) return rc;
     StopMovement(c);
     // ⛔ THE RE-READ CAN FAIL, AND SILENCE WOULD MAKE THAT LOOK LIKE ARRIVING AT THE ORIGIN.

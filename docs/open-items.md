@@ -43,7 +43,6 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
-| `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and a string-table text before UE 5.8. | a translated UE4 or UE 5.0-5.4 game | todo |
 | `[RESCAN-SPARSE-TABLE-2026-11-24]` | LOW | See the stricter object-list check refuse a layout on a real title and keep the right one; no title here logs it (UE 4.11 to 5.8 pass unchanged). | a user's log | register |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
 | `W3-XREF-CAP` | LOW | See a '200+' reference count in Property Search, on a field that more than 200 functions touch. | a Blueprint-heavy game in gameplay | todo |
@@ -52,13 +51,11 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 | `Phase 2 Edel — HALF VERIFIED` | LOW | Detect target has never been seen picking the enemy the player is locked on to and loading its attributes. | a lock-on action game (Jedi Fallen Order) | todo |
 | `was not run; the rig starts` | INFO | Set up the MCP server in Claude Code with ssh as its command and see that it connects and works; only the test rig started ssh so far. | a second PC or a local ssh server | register |
 | `Not run live: a proxy-loaded DLL` | LOW | Check that the elevated combinations also refuse remote pipe clients (a proxy-loaded DLL does). | an elevated game or UI | todo |
-| `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
-| `[LIVE-3646]` | LOW | Exercise stack-frame naming on a UE 4.15 game (the mailbox invoke passed). | Extinction | todo |
 | `Snapshot capture too slow on huge games` | LOW | Time a snapshot capture on the original 433,000-object case after the parallel capture, larger chunk and noise-skip changes. | FINAL FANTASY VII REBIRTH | todo |
 | `[PEHOOK-2026-08-17]` | LOW | The table of ProcessEvent slots has no live witness for UE 5.2 and for its 4.12-4.14, 4.16, 4.21-4.22 and 4.26 rows; note the slot when such a game runs. | games on UE 5.2, 4.12-4.14, 4.16, 4.21, 4.22, 4.26 | register |
 | `Property freeze (Route B)` | - | Run a property freeze while enemies die, respawn and the level changes: watch frame rate, re-scan timing and that no stale object is written. | Geri (UE 4.27) or a game with respawns; Cheat Engine | register |
-| `[CT-UE4-MULTICAST-SPELLING]` | LOW | See a multicast delegate parameter decoded in Call Trace on UE 4.18-4.22. | OCTOPATH or DQ XI S | todo |
+| `[CT-UE4-MULTICAST-SPELLING]` | LOW | See a multicast delegate parameter decoded in Call Trace on UE 4.18-4.22. OCTOPATH and DQ XI S have none at their title screens (2027-01-01). | no host known | todo |
 | `Star Wars Jedi: Survivor` | LOW | Global pointer discovery was never tried on this UE 4.26 title. | Star Wars Jedi: Survivor | todo |
 | `Tower of Mask remains untested` | LOW | The rewritten path was confirmed on one of its two named hosts; Tower of Mask was never run. | Tower of Mask | todo |
 | `AOB-SKIP-OWN-DLL` | LOW | See the scan skip our own proxy DLL on a game whose pattern scan has to fall back to the other modules. | no host known | todo |
@@ -81,30 +78,21 @@ Wanted, not built.
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
 | `[COMMENT-NO-HISTORY-2026-11-18]` | LOW | Comments in .csproj, CMake and .md files beside the code were never swept for history; no gate covers them. | nothing | todo |
-| `[MAINWINDOW-INVOKE-LIMIT1-CDO]` | LOW | Invoking by short class name can hit the wrong one of two classes with the same name; a class_path key on invoke_function would close it. | nothing | todo |
 | `[COMMENT-INTEGRITY-2026-09-26]` | LOW | A per-module pass that checks comments against the code, and version tags on the 79 engine and CE line references. | nothing | todo |
-| `hand-maintained list of 8` | LOW | The CE Lua hygiene test feeds a hand-kept list of script generators, so Freeze, Invoke, Baked and others are not checked by it. | nothing | todo |
 | `[CLASSCACHE-FRONTED-2026-09-09]` | LOW | The bounded class cache sits behind an unbounded one, and no command forces a class layout to be read again. | nothing | todo |
 | `container prev-value refine (stable key)` | LOW | Changed / Unchanged on container items follows a raw address that can go stale; build a stable key only if someone asks. | nothing | todo |
 | `FieldPathProperty drill-down + Find Refs` | LOW | A single FieldPath field cannot be drilled into or found by Find References; array elements already show. | nothing | todo |
 | `CE Lua AA Script activation hang` | LOW | Make a script that never reaches the mailbox show itself, for example by checking the injected helper again on connect. | Cheat Engine | todo |
 | `Camera/POV doesn't follow on hard-cooked games` | LOW | After a teleport on HD-2D titles the camera stays behind; no universal fix is known and a failed nudge can make it worse. | OCTOPATH TRAVELER | todo |
 | `two minor caveats remain` | LOW | On Titan Quest II cursor teleport cannot read the cursor, and the mesh snaps over only on the next move; both deferred. | Titan Quest II | todo |
-| `Edel.cpp had one round` | INFO | Hunt for more untested behaviour in Edel.cpp (target detection); it had one review round where Wirbel.cpp needed six. | nothing | todo |
 | `` Later, add a `code` to `MakeError` `` | INFO | Give the DLL error replies that the UI branches on a code field, so the UI no longer matches English text. | nothing | todo |
 | `re-point the corpus manifest at the D: archive` | INFO | The Palworld row of the corpus manifest still names the patched Steam copy instead of the archived binary. | nothing | todo |
-| `helper-delegating commands` | INFO | Four commands whose reply is built by a helper, get_pointers the largest, were never compared key by key with what the UI reads. | nothing | todo |
-| `request-param parity` | INFO | Build the two gates: every command and every request key the UI sends is read by the DLL; the rig needs its reader pattern widened first. | nothing | todo |
 | `only 4.26` | INFO | UE 4.26 is the one version without a symbolised monolithic sample for sparse delegates; redundancy, not a gap. | no host known | todo |
 | `[PDB-ORACLE-IDEAS-2026-12-24]` | - | Use the Everspace 2 PDB to check reflection offline, native analysis and Guess? types. | nothing | todo |
-| `[W4-BOOKMARK-DT]` | - | After a game restart, a bookmark on a DataTable row says the table is gone instead of finding it again. | nothing | todo |
-| `CSX array-of-struct elements are not re-walked` | - | In a CSX export, structs and maps nested inside a struct array's elements stay shallow; CE XML already opens them. | nothing | todo |
 | `Snapshot capture of one chosen class's instances` | - | Let a snapshot capture only one chosen class, for games too large to capture whole, and show a clearer percent captured. | nothing | todo |
 | `[PIPE-CLIENT-SCRIPT-NAME]` | - | Let a pipe client send its own name, so test scripts stop all appearing as python.exe in the client list. | nothing | todo |
 | `Exports the UI makes (CE XML, CT, CSX, SDK)` | - | Let the MCP server produce the exports the UI makes (CE XML, CT, CSX, SDK). | nothing | todo |
 | `Phase 2 — Font coverage probe` | - | A diagnostic that says whether a game's font covers a given set of characters. | nothing | todo |
-| `Sweep the 4,648-line hard core` | - | Read the production files that no audit after July has covered; derive the current list again first, since many have changed. | nothing | todo |
-| `50 outcome-shaped pipe fields` | - | Check that the outcome fields of pipe replies and the log lines with a count report the effect, not the attempt. | nothing | todo |
 | `Tier 3 (single-use knobs) remains deferred` | - | Name the remaining single-use numeric knobs in the DLL (startup delays, poll intervals, caps); deferred. | nothing | todo |
 | `deeper capture-memory fix` | - | Parse snapshot capture chunks with a streaming JSON reader if memory proves too high on very large games. | nothing | todo |
 | `rounding-mode` | - | Class Pivot has no rounding mode; it only matters if Pivot ever matches numeric values. | nothing | todo |
@@ -123,10 +111,9 @@ Wanted, not built.
 | `Heavier C3 scorer` | - | A stronger key scorer for Class Pivot: stability, compound keys and a ranked class shortlist. | nothing | todo |
 | `deny granularity` | - | Let the snapshot noise list deny one property of a class instead of the whole class. | nothing | todo |
 | `-style gzip blob storage` | - | Compress snapshot blobs, only if the database size becomes a problem. | nothing | todo |
-| `CFG-precise attribution` | - | A real Blueprint bytecode decoder for exact event attribution and wrapped writes, only when a wrong attribution is met. | nothing | todo |
+| `[BP-PSEUDOCODE-2027-01-01]` | - | Rebuild `if` blocks and loops from a Blueprint function's statements. Not decided: the Script view first has to show whether it is wanted. | the maintainer's decision | todo |
 | `Path 2 follow-ups` | - | Native cross-reference still lacks property to function lookup, indexed accesses, vtable calls and switch tables. | nothing | todo |
 | `ObjectProperty return resolution` | - | Show an invoke's returned object as name and class, and expand structs nested inside a returned struct. | nothing | todo |
-| `FTransform Translation offset` | - | Value Search finds no vector inside an FTransform; the translation offset has to be chosen per engine version. | nothing | todo |
 | `LiveWalker batch generator` | - | Export several mixed Live Walker rows as one CE table; needs its own UX design first. | nothing | todo |
 | `FunctionCategory.Timing` | - | A Timing category for functions, plus invoke wrappers for the engine's own global time dilation and game time. | nothing | todo |
 | `GAS effect cooldowns` | - | Read active GAS effects and their remaining time; deferred until a GAS title needs it. | nothing | todo |

@@ -20,6 +20,9 @@ WHAT IT DOES
                             Most are no real instruction. Their point is the Falsch columns
   Each trampoline is checked against Zydis: OK, CORRUPT (a wrong length or a changed meaning), or FAIL (MinHook refused).
 
+SECOND_IP  trampolines whose IP map also names the second instruction of a rebuilt CALL or Jcc. Only thread moves read
+  that map, so a right entry is counted here and left out of the comparison; a wrong one makes the trampoline CORRUPT.
+
 THE FALSCH COLUMNS  falsch_<Falsch's verdict>_<the candidate's result>
   safe_corrupt      Falsch lets a wrong trampoline through: must be 0 everywhere
   refuses_ok        Falsch says MinHook refuses where it does not: a needless refusal and a wrong model
@@ -37,6 +40,7 @@ Everything is written under --out (default out/minhook_bump_diff/, gitignored).
 from __future__ import annotations
 
 import argparse
+import codecs
 import bisect
 import collections
 import itertools
@@ -108,7 +112,8 @@ def build(out, base, cand):
             (src / f).write_bytes(blob)
         text = (src / "src/trampoline.c").read_text(errors="replace")
         guarded[tag] = int("hs.opcode == 0x0F && (hs.opcode2 & 0xF0) == 0x80" in text)
-        headers[tag] = [(src / f).read_bytes() for f in ("src/trampoline.h", "src/buffer.h")]
+        # A byte-order mark is not a declaration: one revision may carry it and the other not.
+        headers[tag] = [(src / f).read_bytes().removeprefix(codecs.BOM_UTF8) for f in ("src/trampoline.h", "src/buffer.h")]
         for f in ("src/trampoline.c", "src/hde/hde64.c", "src/buffer.c"):
             o = obj / ("%s_%s.obj" % (pathlib.Path(f).stem, tag))
             run(["cl", "/nologo", "/c", "/O2", "/MT", "/W3", "/utf-8", *["/D%s=%s_%s" % (s, s, tag) for s in RENAMED],
@@ -292,7 +297,7 @@ def main():
         if agg[kind]["total"]:
             print("%-14s" % kind + "".join("%19d" % agg[kind][c] for c in cols))
     print("\n%-14s%12s%12s" % ("kind", "old CORRUPT", "new CORRUPT") + "   falsch: " +
-          " ".join(("safe_ok", "safe_corrupt", "safe_fail", "refuses_ok", "refuses_fail", "unsafe_ok", "unsafe_corrupt",
+          " ".join(("old/new_second_ip", "safe_ok", "safe_corrupt", "safe_fail", "refuses_ok", "refuses_fail", "unsafe_ok", "unsafe_corrupt",
                     "unsafe_fail", "flagged")))
     bad = 0
     for kind in KINDS:
@@ -300,7 +305,7 @@ def main():
         if not c["total"]:
             continue
         oldc, newc = (c[v + "_CORRUPT_LEN"] + c[v + "_CORRUPT_SEM"] for v in ("old", "new"))
-        print("%-14s%12d%12d   " % (kind, oldc, newc) + " ".join(str(c["falsch_" + x]) for x in (
+        print("%-14s%12d%12d   %d/%d " % (kind, oldc, newc, c["old_second_ip"], c["new_second_ip"]) + " ".join(str(c["falsch_" + x]) for x in (
             "safe_ok", "safe_corrupt", "safe_fail", "refuses_ok", "refuses_fail", "unsafe_ok", "unsafe_corrupt",
             "unsafe_fail", "flagged")))
         bad += c["falsch_flagged"] + c["falsch_safe_corrupt"]

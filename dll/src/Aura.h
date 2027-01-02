@@ -18,6 +18,7 @@
 #include "Grimoire.h"   // IsUserspacePointer + DynOff::kDelegateDetectorPad, for the header-inline
                         // invocation-list predicate below. Header-only inline state, no cycle.
 #include "Denken.h"   // NativeFieldAccess, mapped onto properties by MapNativeAccesses
+#include "Phrase.h"   // Line, a statement of a Blueprint function
 #include "Ubel.h"   // For ::ClassInfo (defined at global scope in Ubel.h, despite the filename) used by WalkClassesBatch
 #include "Radar.h"
 #include "Orden.h"  // For Radar::Candidate / DataType / ScanType used by ScanForValue / RefineCandidates
@@ -120,7 +121,8 @@ uintptr_t FindByNameOrPath(const std::string& query, bool* aborted = nullptr);
 // The UClass at a full object path ("/Script/Engine.Actor"), or 0 when nothing lives there or the object
 // that does is not a class. For a caller that needs a CLASS -- to ask what UFunctions it has -- and must
 // not guess one from an instance. [SEETHRU-PROBE-SUBSTRING]
-uintptr_t FindClassByPath(const std::string& classPath);
+// `aborted`, when given, is set if the look was cut short: a 0 then says nothing about the path.
+uintptr_t FindClassByPath(const std::string& classPath, bool* aborted = nullptr);
 
 // The first LIVE instance of the class named `className` or of any class derived from it; failing that,
 // the class-default object of THAT class; else 0. Case-insensitive, like FindInstancesByClass.
@@ -174,6 +176,11 @@ struct UserInstance {
     int32_t   scanned = 0;
 };
 UserInstance ResolveUserInstance(const std::string& className);
+
+// [INVOKE-CLASS-PATH-2027-01-01] The same pick for the class AT `classAddr`: two loaded classes can share a short name
+// (two Blueprints in two folders), and a name alone takes an object of whichever is met first. Nothing is matched by
+// name, so there is no partial-name pick either.
+UserInstance ResolveUserInstanceOf(uintptr_t classAddr);
 
 // [MAINWINDOW-NAVIGATE-EXACT-NAME] The object a UI opens or searches a path from (the pipe's find_live_instance): the
 // same derivation walk, never a template nor a destroyed object, the Debug Camera's own objects last -- with two
@@ -1174,7 +1181,8 @@ inline bool IsEnginePackage(const std::string& rawPath) {
 // path compare must canonicalize both sides first.
 //
 // Canonical form = leading slash run collapsed to one, '.' and ':' (subobject
-// separator) rewritten to '/', any leading "ClassName " qualifier dropped.
+// separator) rewritten to '/', any leading "ClassName " qualifier dropped. A space
+// inside the path belongs to a name and stays.
 // Both examples above canonicalize to "/Script/Engine/Actor".
 //
 // Case is PRESERVED: UE FNames are case-insensitively *compared* but exactly cased,
@@ -1182,9 +1190,10 @@ inline bool IsEnginePackage(const std::string& rawPath) {
 // exact — a case-folding path compare here would be the only one in the module that
 // disagrees with its siblings.
 inline std::string CanonicalizeObjectPath(const std::string& raw) {
-    // Drop a leading class qualifier ("Class /Script/Engine.Actor"). Object paths
-    // never contain a space, so the text after the LAST space is the path.
-    size_t start = raw.find_last_of(' ');
+    // Drop a leading class qualifier ("Class /Script/Engine.Actor"): it ends at the last
+    // space BEFORE the path's first separator. The editor refuses a space in an asset's
+    // name and the engine does not, so one further in is part of a name.
+    size_t start = raw.find_last_of(' ', raw.find_first_of("/.:"));
     start = (start == std::string::npos) ? 0 : start + 1;
 
     // Collapse the leading slash run (handles GetFullName's "//").
@@ -1563,9 +1572,8 @@ AllFunctionsResult EnumerateAllFunctions(bool gameOnly, int maxEntries = 100000)
 // function's UStruct::Script (Kismet bytecode) for the FProperty* pointer.
 // Variable-access opcodes (EX_InstanceVariable 0x01 / EX_LocalVariable 0x00 /
 // EX_Context inner) embed the live, fixed-up FProperty* directly, so a raw
-// byte-scan for the 8-byte pointer value is complete AND version-agnostic
-// (no opcode table; the 0x00/0x01 preceding byte is only a confidence/kind
-// hint). The target address is the field's FProperty* (UProperty* on UE4
+// byte-scan for the 8-byte pointer value finds every function that names it;
+// Phrase then decodes those and says what each does with it. The target address is the field's FProperty* (UProperty* on UE4
 // <4.25) — exactly what WalkClassEx / SearchProperties report as fieldAddr.
 //
 // COVERAGE: Blueprint / script functions only. Native (FUNC_Native) functions
@@ -1583,14 +1591,14 @@ struct PropertyXref {
                                        // copy of the property pointer is not one)
     int32_t     writeCount     = 0;    // of those, how many are assignment destinations
                                        // (EX_Let* LHS). reads = occurrences - writeCount.
-                                       // Best-effort: wrapped LHS (Other.Field/Struct.Member/
-                                       // Arr[i] = x) is not detected and counts as a read.
+                                       // In a script Phrase could not decode, a wrapped LHS (Other.Field/
+                                       // Struct.Member/Arr[i] = x) is not detected and counts as a read.
     std::string kind;                  // "instance" (0x01) / "local" (0x00) / "ref"
 
     // For hits inside a Blueprint ubergraph (ExecuteUbergraph_*), the BP
-    // event(s) whose entry offset precedes the reference (comma-joined, distinct).
-    // Empty for non-ubergraph functions. Best-effort: shared sub-graphs reached
-    // from multiple events can mis-attribute (nearest-preceding heuristic).
+    // event(s) from whose entry the reference can be reached (comma-joined, distinct).
+    // Empty for non-ubergraph functions, and for code no event leads to. In a script
+    // Phrase could not decode: the event that starts nearest before the reference.
     std::string eventName;
     // Transient (not serialised): byte offsets of the FProperty* within the
     // ubergraph Script, used by the post-scan attribution pass then cleared.
@@ -1668,15 +1676,14 @@ bool IsScriptFunction(uintptr_t funcAddr);
 // === Reverse edge: function -> properties it reads/writes ===
 //
 // Given ONE UFunction, parse its Kismet bytecode and list every FProperty it
-// references, with read/write classification. Opcode-anchored scan: for each
-// variable/struct-member/persistent-frame opcode, the following 8-byte pointer
-// is validated via Ubel::ResolvePropertyNameType (type must contain "Property")
-// — so non-property pointers (UFunction*, literals) are rejected. Writes are
-// detected with the same EX_Let* heuristic as FindPropertyXrefs.
+// references, with read/write classification (Phrase::PropertyUses). Assigning a
+// struct's member or an array's element writes the struct or the array too. A
+// script Phrase could not decode (`decoded` false) is scanned for the
+// value-access opcodes instead, where a write whose LHS is wrapped (Other.Field /
+// Struct.Member / Arr[i] = x) is reported as a read. Every pointer is validated via
+// Ubel::ResolvePropertyNameType, so one that is no property is rejected.
 //
 // Blueprint/script functions only (native functions have empty bytecode).
-// Best-effort: a write whose LHS is wrapped (Other.Field / Struct.Member /
-// Arr[i] = x) may be reported as a read.
 struct FunctionPropRef {
     uintptr_t   propAddr    = 0;
     std::string name;
@@ -1685,7 +1692,8 @@ struct FunctionPropRef {
     int32_t     writeCount  = 0;   // reads = occurrences - writeCount
     std::string scope;             // "instance" (class member) / "local" (function
                                    // local/param) / "default" / "sparse" / "struct" /
-                                   // "frame". UI defaults to instance-only so BP
+                                   // "frame" / "constant" (the property itself
+                                   // as a value). UI defaults to instance-only so BP
                                    // compiler temporaries (CallFunc_*) don't drown it.
     // === Path 2 (native disasm) fields ===
     int32_t     offset     = -1;   // class-member offset the access mapped to (-1 = n/a)
@@ -1704,7 +1712,7 @@ struct FunctionPropRef {
 struct FunctionPropRefResult {
     int32_t scriptBytes = 0;       // UStruct::Script.Num (0 = native / empty)
     std::vector<FunctionPropRef> refs;
-    // "bytecode" = Path 1 Kismet scan (exact). "disasm" = Path 2 native x64
+    // "bytecode" = Path 1, from the Kismet bytecode (exact when `decoded`). "disasm" = Path 2 native x64
     // disassembly (heuristic — see FunctionPropRef::confidence). "none" =
     // native but analysis unavailable (Func offset unresolved / unreadable).
     // Two REFUSALS, which the UI must never render as "touches nothing":
@@ -1719,9 +1727,41 @@ struct FunctionPropRefResult {
     // exhaustive answer to "which fields does this touch?".
     // Always false for the bytecode path, which is exact.
     bool budgetHit = false;
+    bool decoded = false;          // bytecode: every statement was understood, so each read and write is exact
 };
 
 FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr);
+
+// === A Blueprint function as a list of statements ===
+
+struct ScriptLine {
+    Phrase::Line         code;
+    int32_t              statement = 0;   // the statement's own offset; code.at is where the line starts (Phrase::Folding)
+    std::vector<int32_t> events;   // the entries it can be reached from, as indices into FunctionScriptResult::entries
+};
+struct ScriptEntry {
+    int32_t     offset = 0;
+    std::string name;              // the event's function
+};
+struct FunctionScriptResult {
+    // "bytecode", or why there is none: "native" (its code is machine code), "blueprint_no_script" (a script
+    // function with no body), "none" (neither: its flags do not read), "bytecode_unreadable".
+    std::string method;
+    int32_t     scriptBytes = 0;
+    bool        complete = false;  // decoded to its end. Else `stop` says why not, and `total` counts what was.
+    std::string stop;
+    int32_t     stopAt   = -1;     // the offset it stopped at
+    int32_t     oddJumps = 0;      // jumps that lead to no statement: the text is then not to be relied on
+    int32_t     total    = 0;      // lines: one a statement, or fewer with `inlined`
+    int32_t     inlined  = -1;     // statements that have no line: each only filled a temporary, which stands where it is read
+    int32_t     first    = 0;      // the index of lines[0]
+    bool        truncated = false; // statements follow the last line
+    std::vector<ScriptEntry> entries;   // an event graph's events
+    std::vector<ScriptLine>  lines;
+};
+
+// Blueprint/script functions only. `first` and `maxLines` page a long one. inlineTemps: Phrase::Fold's lines.
+FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32_t maxLines, bool inlineTemps = false);
 
 // [DENKEN-WRITE-SITES] Path 2's mapping of Denken's [this+off] accesses onto the owning class's properties: one row per
 // property at an access's offset, or per value of a fixed array (`Stats[2]`), sorted high-confidence first, then writers, frequency, name. Pure, so a test target

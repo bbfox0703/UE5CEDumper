@@ -946,7 +946,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             _replacedSpine = null;   // explicit "start over" — see _replacedSpine
             IsBookmarkSaveMode = false;
 
-            var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit);
+            var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth);
             _cachedWorld = world;
 
             Breadcrumbs.Clear();
@@ -4739,7 +4739,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // Save current state for Back-after-bookmark. Shares the re-root slot with
             // NavigateToAddressAsync — a bookmark load and an address re-root replace
             // the spine the same way, so they get the same one Back out of it.
+            var replacedBefore = _replacedSpine;
             CaptureReplacedSpine();
+            var replacedHere = _replacedSpine;
+            var crumbAtClick = CurrentCrumb;
 
             // Restore breadcrumbs. A persisted bookmark's saved addresses go stale
             // after a game RESTART — ASLR re-randomizes every pointer, so the saved
@@ -4751,11 +4754,19 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // to the saved addresses: still valid within the same game process, and
             // honestly reported as stale otherwise.
             var resolvedSpine = await TryReresolveBookmarkSpineAsync(slot.SavedBreadcrumbs);
-            Breadcrumbs.Clear();
-            if (resolvedSpine != null)
+            if (!ReferenceEquals(CurrentCrumb, crumbAtClick))
             {
-                foreach (var bc in resolvedSpine) Breadcrumbs.Add(bc);
-                // _cachedWorld was refreshed by the re-resolution (GWorld root).
+                // [REVIEW-3853-2027-01-01] The user went elsewhere while the spine was looked up, and that is the view
+                // they want. The Back this load prepared goes with it, unless the other navigation set its own.
+                if (ReferenceEquals(_replacedSpine, replacedHere)) _replacedSpine = replacedBefore;
+                _log.Info($"NAV✕Bookmark discarded: the spine moved during the look-up | BC={FormatBreadcrumbTrace()}");
+                return;
+            }
+            Breadcrumbs.Clear();
+            if (resolvedSpine is { } live)
+            {
+                foreach (var bc in live.Spine) Breadcrumbs.Add(bc);
+                _cachedWorld = live.World;   // null for a root that is not GWorld
             }
             else
             {
@@ -4835,7 +4846,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     // so re-walk it fresh — GWorld is a stable singleton, so this restores
                     // correctly even after a game restart. An in-session bookmark reuses the
                     // cached walk.
-                    _cachedWorld ??= await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit);
+                    _cachedWorld ??= await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth);
                     if (RenderSuperseded(lastBc, "Bookmark")) return;
                     PopulateFromWorld(_cachedWorld);
                 }
@@ -4856,7 +4867,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     // via a class-name mismatch and degrade honestly (keep the bookmark,
                     // drop the now-meaningless selection).
                     if (!string.IsNullOrEmpty(slot.SavedClassName)
-                        && !string.Equals(CurrentClassName, slot.SavedClassName, StringComparison.Ordinal))
+                        && !string.Equals(CurrentClassName, slot.SavedClassName, StringComparison.OrdinalIgnoreCase))
                     {
                         restoredFully = false;
                     }
@@ -4875,14 +4886,21 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (restoredFully)
             {
                 // Re-select the rows the user had selected + restore the scroll position.
-                ShowFixedElementsOf(slot.SavedSelectedFields, slot.SavedTopRow);
-                RestoreBookmarkView?.Invoke(slot.SavedSelectedFields, slot.SavedTopRow, null);
+                var selected = slot.SavedSelectedFields;
+                var topRow = slot.SavedTopRow;
+                if (Breadcrumbs.LastOrDefault() is { IsDataTableView: true })
+                {
+                    selected = selected.Select(DataTableRowNow).ToList();
+                    topRow = topRow == null ? null : DataTableRowNow(topRow);
+                }
+                ShowFixedElementsOf(selected, topRow);
+                RestoreBookmarkView?.Invoke(selected, topRow, null);
                 StatusText = $"Bookmark {slot.DisplayNumber} loaded";
             }
             else
             {
                 StatusText = dataTableGone
-                    ? $"Bookmark {slot.DisplayNumber}: the DataTable at its saved address is gone or has changed — re-create it"
+                    ? $"Bookmark {slot.DisplayNumber}: its DataTable or row was not found: the game has not opened it yet, or it changed — try later, or re-create it"
                     : $"Bookmark {slot.DisplayNumber} stale (game may have restarted) — re-create it";
             }
             var topName = slot.SavedTopRow?.Name ?? "-";
@@ -4911,29 +4929,34 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     ///
     /// Returns a fresh breadcrumb list (new immutable <see cref="BreadcrumbItem"/>s with
     /// live addresses + re-attached container fields) on full success, or <c>null</c> when
-    /// the spine can't be re-anchored: a non-GWorld/GameEngine root, a hop whose field no
-    /// longer matches by name+offset, a null pointer, or a DataTable view (un-persisted
-    /// walk state). On null the caller keeps the saved addresses — still valid within the
+    /// the spine can't be re-anchored: a root that is neither GWorld / GameEngine nor a
+    /// DataTable found by its name, a hop whose field no longer matches by name+offset, or a
+    /// null pointer. An in-session bookmark on a DataTable also gives null: it still holds its
+    /// rows. On null the caller keeps the saved addresses — still valid within the
     /// same game process, honestly reported as stale otherwise.
     ///
-    /// Side effect: on success <see cref="_cachedWorld"/> is refreshed to the live world
-    /// (null for an engine root) so the GWorld-root display branch reuses it.
+    /// The world comes with it when the root is GWorld, for the GWorld-root display branch to reuse.
+    /// It changes nothing of the view: the caller may yet find that the user has gone elsewhere.
     /// </summary>
-    private async Task<List<BreadcrumbItem>?> TryReresolveBookmarkSpineAsync(
+    private async Task<(List<BreadcrumbItem> Spine, WorldWalkResult? World)?> TryReresolveBookmarkSpineAsync(
         IReadOnlyList<BreadcrumbItem> saved)
     {
         if (saved.Count == 0) return null;
+        if (saved.Any(c => c.IsDataTableView && c.DataTableData != null)) return null;
         var root = saved[0];
+        // The engine's own table classes all end so; a game's own subclass is known by the row view opened from it.
+        bool isTable = saved.Count > 1 && saved[1].IsDataTableView
+                       || root.TargetClassName.EndsWith("DataTable", StringComparison.OrdinalIgnoreCase);
 
-        // Resolve the root anchor fresh. Only GWorld / GameEngine roots have a stable live
-        // anchor; an address-rooted ("Custom") bookmark has nothing to re-walk from.
+        // Resolve the root anchor fresh. GWorld / GameEngine roots have a stable live anchor, and a DataTable opened by
+        // its address is a named asset; any other address-rooted ("Custom") bookmark has nothing to re-walk from.
         string curAddr;
         WorldWalkResult? freshWorld = null;
         try
         {
             if (root.FieldName == "GWorld")
             {
-                freshWorld = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit);
+                freshWorld = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth);
                 if (freshWorld == null || string.IsNullOrEmpty(freshWorld.WorldAddr)) return null;
                 curAddr = freshWorld.WorldAddr;
             }
@@ -4942,6 +4965,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 var engine = await _dump.ResolveGameEngineAsync();
                 if (engine is not { Found: true } || string.IsNullOrEmpty(engine.Address)) return null;
                 curAddr = engine.Address;
+            }
+            else if (isTable)
+            {
+                var table = await FindBookmarkedDataTableAsync(root);
+                if (table == null) return null;
+                curAddr = table;
             }
             else
             {
@@ -4956,7 +4985,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
 
         var rebuilt = new List<BreadcrumbItem>(saved.Count)
         {
-            CloneCrumbWithAddress(root, curAddr, root.ClassAddr, null),
+            // A class address is as dead after a restart as the object's; a table names its own class.
+            CloneCrumbWithAddress(root, curAddr, isTable ? "" : root.ClassAddr, null),
         };
 
         // A null classAddr lets the DLL resolve the object's UClass from its vtable; only
@@ -4964,19 +4994,38 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         string? curClassAddr = null;
         LiveFieldValue? pendingContainer = null;
         BreadcrumbItem? pendingContainerCrumb = null;
+        DataTableWalkResult? pendingTable = null;
 
         for (int i = 1; i < saved.Count; i++)
         {
             var c = saved[i];
 
-            // DataTable row views carry un-persisted walk state (DataTableData) — can't
-            // re-resolve; bail so the caller falls back to the saved addresses, where the load
-            // path re-walks the rows behind two guards. [W4-BOOKMARK-DT]
-            if (c.IsDataTableView) return null;
-
             try
             {
-                if (c.IsContainerView)
+                if (c.IsDataTableView)
+                {
+                    // [BOOKMARK-DT-RESTART-2027-01-01] The row view shares the table's address. Its rows are read again,
+                    // and the table must still be one of the row struct the saved label names.
+                    var dt = await ReadDataTableRowsAsync(curAddr);
+                    if (!c.Label.Contains($" x {dt.RowStructName}]", StringComparison.OrdinalIgnoreCase)) return null;
+                    rebuilt.Add(WithDataTableRows(
+                        CloneCrumbWithAddress(c, curAddr, c.ClassAddr, null, (c.FieldName, DataTableViewLabel(dt), dt.RowMapOffset)), dt));
+                    pendingTable = dt;
+                }
+                else if (pendingTable != null)
+                {
+                    // A row is known by its name: its slot moves when the table changes.
+                    var row = await FindDataTableRowAsync(curAddr, pendingTable, DataTableRowName(c.FieldName));
+                    if (row == null || string.IsNullOrEmpty(row.DataAddr)) return null;
+                    curAddr = row.DataAddr;
+                    curClassAddr = pendingTable.RowStructAddr;
+                    string name = $"[{row.SparseIndex}] {row.RowName}";
+                    string label = c.Label.StartsWith(c.FieldName, StringComparison.Ordinal) ? name + c.Label[c.FieldName.Length..] : name;
+                    rebuilt.Add(CloneCrumbWithAddress(c, curAddr, curClassAddr, null,
+                        (name, label, row.SparseIndex * pendingTable.Stride + pendingTable.FNameSize)));
+                    pendingTable = null;
+                }
+                else if (c.IsContainerView)
                 {
                     // Container-view crumb shares the parent object's address; re-find the
                     // container field by name+offset and re-attach it (fresh elements).
@@ -5084,9 +5133,58 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             }
         }
 
-        _cachedWorld = freshWorld;   // refreshed live world (null for an engine root)
         _log.Info($"Bookmark re-resolved spine from live {root.FieldName}: {rebuilt.Count} crumb(s)");
-        return rebuilt;
+        return (rebuilt, freshWorld);
+    }
+
+    /// <summary>The row name in a row's field name, "[3] Sword"; "" when it is not one.</summary>
+    private static string DataTableRowName(string fieldName)
+    {
+        int at = IsElementCrumb(fieldName) ? fieldName.IndexOf("] ", StringComparison.Ordinal) : -1;
+        return at < 0 ? "" : fieldName[(at + 2)..];
+    }
+
+    /// <summary>[REVIEW-3853-2027-01-01] The row called <paramref name="rowName"/> of the table at
+    /// <paramref name="tableAddr"/>, whose first page is <paramref name="first"/>; the rest is read while it is not found.
+    /// Names are compared as the engine does, without case: a shipped game shows the spelling it met first in that run.
+    /// </summary>
+    private async Task<DataTableRowInfo?> FindDataTableRowAsync(string tableAddr, DataTableWalkResult first, string rowName)
+    {
+        const int pageSize = 256;
+        if (rowName.Length == 0) return null;
+        var page = first;
+        for (int read = 0; ;)
+        {
+            var row = page.Rows.FirstOrDefault(r => string.Equals(r.RowName, rowName, StringComparison.OrdinalIgnoreCase));
+            read += page.Rows.Count;
+            if (row != null || page.Rows.Count == 0 || read >= first.RowCount) return row;
+            page = await ReadDataTableRowsAsync(tableAddr, read, pageSize);
+        }
+    }
+
+    /// <summary>[REVIEW-3853-2027-01-01] A saved reference to a row of the table on screen, moved to the slot the row of
+    /// that name has now; unchanged when there is none.</summary>
+    private BookmarkFieldRef DataTableRowNow(BookmarkFieldRef saved)
+    {
+        var name = DataTableRowName(saved.Name);
+        var now = name.Length == 0 ? null
+            : Fields.FirstOrDefault(f => string.Equals(DataTableRowName(f.Name), name, StringComparison.OrdinalIgnoreCase));
+        return now == null ? saved : new BookmarkFieldRef(now.Name, now.Offset);
+    }
+
+    /// <summary>[BOOKMARK-DT-RESTART-2027-01-01] The live address of the DataTable a bookmark was rooted at, by its class
+    /// and name; null when it is not loaded. Two tables can share a name: the one at the saved address is the bookmark's,
+    /// and without one there nothing tells them apart, so none is taken.</summary>
+    private async Task<string?> FindBookmarkedDataTableAsync(BreadcrumbItem table)
+    {
+        if (string.IsNullOrEmpty(table.Label)) return null;
+        string className = string.IsNullOrEmpty(table.TargetClassName) ? "DataTable" : table.TargetClassName;
+        var found = await _dump.FindInstancesAsync(className, exactMatch: true, nameFilter: table.Label);
+        if (found.Aborted || found.Truncated) return null;   // another of the name may lie past what was read
+        var named = found.Instances.Where(t => string.Equals(t.Name, table.Label, StringComparison.OrdinalIgnoreCase)).ToList();
+        ulong saved = ParseHexAddr(table.Address);
+        var pick = named.FirstOrDefault(t => ParseHexAddr(t.Address) == saved) ?? (named.Count == 1 ? named[0] : null);
+        return pick?.Address;
     }
 
     /// <summary>Walk a UObject / struct for spine re-resolution. Uses the user's current
@@ -6747,7 +6845,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (_cachedWorld != null && CurrentAddress == _cachedWorld.WorldAddr
                 && Breadcrumbs.Count == 1)
             {
-                var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, arrayLimit: ArrayLimit, ct: ct);
+                var world = await _dump.WalkWorldAsync(Constants.WorldWalkMaxDepth, ct: ct);
                 if (Superseded()) return;
                 _cachedWorld = world;
                 PopulateFromWorld(world);
@@ -7209,6 +7307,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     {
         if (_aobMaker == null || string.IsNullOrEmpty(CurrentAddress)) return;
         await HexAsync(CurrentAddress, CurrentObjectName);
+    }
+
+    /// <summary>This UFunction's Blueprint bytecode as text.</summary>
+    [RelayCommand]
+    private async Task ShowFuncScriptAsync(FunctionInfoModel? func)
+    {
+        if (func == null || RefusedWhileFunctionsLoad(Res.Get("str.Script.Open"))) return;
+        await Views.FunctionScriptDialog.ShowForFunctionAsync(func.Name, func.Address, _dump, _platform);
     }
 
     /// <summary>[AOBM-FUNC-DISASM] This UFunction's native code in CE's disassembler, plus a record to right-click.</summary>
@@ -8674,9 +8780,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// <summary>[CEXPORT-ENUMNAMES-NOTE] Every DataTable reading goes through here, so the enum-names
     /// latch it carries reaches the export notes -- a table's own walk can run before the row walk that trips
     /// detection.</summary>
-    private async Task<DataTableWalkResult> ReadDataTableRowsAsync(string addr, CancellationToken ct = default)
+    private async Task<DataTableWalkResult> ReadDataTableRowsAsync(
+        string addr, int offset = 0, int limit = 64, CancellationToken ct = default)
     {
-        var dt = await _dump.WalkDataTableRowsAsync(addr, ct: ct);
+        var dt = await _dump.WalkDataTableRowsAsync(addr, offset, limit, ct);
         _enumNamesFailed |= dt.EnumNamesFailed;
         return dt;
     }

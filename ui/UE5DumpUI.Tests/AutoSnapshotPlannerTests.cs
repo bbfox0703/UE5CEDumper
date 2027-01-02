@@ -34,6 +34,16 @@ public class AutoSnapshotPlannerTests
 
     // --- EvaluatePostCapture -------------------------------------------
 
+    // [AUTOSNAP-COUNTS-UNUSABLE] A FixedCount run that gets nothing usable ends; "keep the newest N" has no count to reach.
+    [Theory]
+    [InlineData(AutoSnapshotRetentionMode.FixedCount, 2, 2, AutoStopReason.None)]
+    [InlineData(AutoSnapshotRetentionMode.FixedCount, 2, 3, AutoStopReason.KeepsFailing)]
+    [InlineData(AutoSnapshotRetentionMode.FixedCount, 5, 3, AutoStopReason.ReachedCount)]
+    [InlineData(AutoSnapshotRetentionMode.KeepRecent, 2, 9, AutoStopReason.None)]
+    public void OneUnusableCaptureAfterAnother_EndsAFixedCount(
+        AutoSnapshotRetentionMode mode, int captured, int unusableInARow, AutoStopReason expected) =>
+        Assert.Equal(expected, AutoSnapshotPlanner.EvaluatePostCapture(mode, 5, captured, 0, 0, false, unusableInARow));
+
     [Fact]
     public void Evaluate_FixedCount_StopsAtTarget()
     {

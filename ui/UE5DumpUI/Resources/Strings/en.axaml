@@ -639,6 +639,46 @@
     <sys:String x:Key="str.FunctionProps.AsmInCe">&#x2699; Disassemble in CE</sys:String>
     <!-- {0} = why the plugin is unreachable (str.AobMaker.Unavailable.*) -->
     <sys:String x:Key="str.Tip.FunctionProps.AsmOff">{0} — Disassemble in CE pushes the function's code address to CE's disassembler through the plugin. This dialog checks for the plugin when it opens: reopen the dialog once the plugin is reachable.</sys:String>
+    <sys:String x:Key="str.FunctionProps.Caveat">Bytecode (Blueprint/script): exact, unless the line above says that it was not decoded to its end. Native disasm (C++): heuristic — recovered from x64 machine code; low-confidence rows are [reg+off] matches whose base isn't provably 'this'. Verify in CE before relying on a hit.</sys:String>
+    <sys:String x:Key="str.FunctionProps.NotDecoded">[the bytecode was searched, not decoded to its end: a write through another object, a struct or an array may show as a read]</sys:String>
+    <!-- The Script dialog: a Blueprint function's bytecode as text -->
+    <sys:String x:Key="str.Script.Open">Script</sys:String>
+    <sys:String x:Key="str.Tip.Script.Open">Read this Blueprint function: its statements as text, with the functions it calls, the properties it reads and writes, and its constants. A native (C++) function has none.</sys:String>
+    <sys:String x:Key="str.Script.Title">Script of {0}</sys:String>
+    <sys:String x:Key="str.Script.Loading">Reading the bytecode…</sys:String>
+    <sys:String x:Key="str.Script.Failed">Could not read the script: {0}</sys:String>
+    <sys:String x:Key="str.Script.FilterHint">Filter (space = AND)</sys:String>
+    <sys:String x:Key="str.Tip.Script.Filter">Show only the statements that hold every keyword. In an event graph, an event's name shows the statements that event can reach.</sys:String>
+    <sys:String x:Key="str.Script.InlineTemps">Inline temporaries</sys:String>
+    <sys:String x:Key="str.Tip.Script.InlineTemps">Write a compiler temporary (CallFunc_…, K2Node_…, Temp_…) where it is used, instead of on a line of its own. Only one that is set once and read once, and only where the text still means the same. Off: every statement as it is stored.</sys:String>
+    <sys:String x:Key="str.Script.ColAt">Offset</sys:String>
+    <sys:String x:Key="str.Script.ColText">Statement</sys:String>
+    <sys:String x:Key="str.Script.ColEvents">Reached from</sys:String>
+    <!-- {0} = the event's name; the row that marks where it starts -->
+    <sys:String x:Key="str.Script.EventLabel">▶ {0}</sys:String>
+    <!-- {0} = statements, {1} = bytes, {2} = events -->
+    <sys:String x:Key="str.Script.Count">{0:N0} statement(s), {1:N0} bytes of bytecode.</sys:String>
+    <sys:String x:Key="str.Script.CountEvents">{0:N0} statement(s), {1:N0} bytes of bytecode, {2:N0} event(s).</sys:String>
+    <!-- {0} = what it stopped on and where, in the DLL's words: "unknown byte 0xEE at 0x01F4" -->
+    <sys:String x:Key="str.Script.Stopped">Not the whole function: {0}. The statements before that are shown, and nothing after it is guessed.</sys:String>
+    <!-- {0} statements that have no line of their own -->
+    <sys:String x:Key="str.Script.Inlined">{0:N0} of them set a temporary and are written where it is used.</sys:String>
+    <sys:String x:Key="str.Script.NoReach">Which statements an event reaches is not known for such a script, so an event's name does not filter it.</sys:String>
+    <sys:String x:Key="str.Script.OddJumps">{0:N0} jump(s) lead to no statement, so the bytecode was misread: do not rely on this text.</sys:String>
+    <sys:String x:Key="str.Script.Native">A native (C++) function: it has no bytecode. Disassemble in CE opens its machine code.</sys:String>
+    <sys:String x:Key="str.Script.NoBody">A script function with no body: a delegate's signature, or an event that this class declares and does not fill in.</sys:String>
+    <sys:String x:Key="str.Script.Unreadable">The function's bytecode could not be read from memory, so this says nothing about what it does.</sys:String>
+    <sys:String x:Key="str.Script.Unknown">The function's flags could not be read, so this says nothing about what it does. If the game unloaded it, search for it again.</sys:String>
+    <sys:String x:Key="str.Script.Back">← Back</sys:String>
+    <sys:String x:Key="str.Tip.Script.Back">Return to the function this one was opened from.</sys:String>
+    <sys:String x:Key="str.Script.Jump">Go to target</sys:String>
+    <sys:String x:Key="str.Tip.Script.Jump">Select the statement that the selected jump leads to. Double-clicking the row does the same.</sys:String>
+    <sys:String x:Key="str.Script.OpenCall">Open called function</sys:String>
+    <sys:String x:Key="str.Tip.Script.OpenCall">Show the script of the function that the selected statement calls, at the event's start for a call into the event graph. For a virtual call on the object itself this is the function of its own class; a derived class may override it. Not for a virtual call on another object: that object decides what runs. Double-clicking the row does the same.</sys:String>
+    <sys:String x:Key="str.Script.Copy">Copy listing</sys:String>
+    <sys:String x:Key="str.Tip.Script.Copy">Copy the rows shown as text, with the function's name and the line above the list.</sys:String>
+    <sys:String x:Key="str.Script.Copied">Copied {0:N0} row(s).</sys:String>
+    <sys:String x:Key="str.Script.Close">Close</sys:String>
     <sys:String x:Key="str.FunctionProps.WriteSitesHeader">Write sites</sys:String>
     <sys:String x:Key="str.Tip.FunctionProps.WriteSitesHeader">The native instructions that write this field, found in the function's machine code: the first, and how many more. A field written in more places than the DLL keeps ends with '…'. Empty for a read and for Blueprint bytecode.</sys:String>
     <sys:String x:Key="str.FunctionProps.WriteSiteInCe">&#x2699; Write site in CE</sys:String>
@@ -808,6 +848,12 @@
     <sys:String x:Key="str.Snapshot.Auto.AdjustQuota">Auto-adjust quota</sys:String>
     <sys:String x:Key="str.Tip.Snapshot.Auto.AdjustQuota">Off (default): total usage stays bound by the per-game quota; if the quota can only hold one snapshot while you want to keep more, auto snapshot stops. On: when the quota can't hold the wanted number of snapshots, it is raised to the next preset that fits (up to Unlimited). The free-disk-space guard is always the real ceiling regardless.</sys:String>
     <sys:String x:Key="str.Snapshot.Auto.Hint">Periodically capture snapshots unattended. This is a manual switch — it never auto-starts on connect or auto-resumes on the next launch; only the settings are remembered. Use Cancel to stop a running auto snapshot.</sys:String>
+    <!-- The Invoke dialog's object picker -->
+    <sys:String x:Key="str.InstancePicker.Derived">{0:N0} live object(s) of {1} or of a class derived from it — scanned {2:N0}</sys:String>
+    <sys:String x:Key="str.InstancePicker.Exact">{0:N0} object(s) of exactly {1} — scanned {2:N0}</sys:String>
+    <sys:String x:Key="str.InstancePicker.NoneAlive">No live object is of {0} or of a class derived from it right now. Type part of another class name to search by name.</sys:String>
+    <sys:String x:Key="str.InstancePicker.ByName">⚠ {0:N0} object(s) whose class name contains {1} — they may not be of the type this parameter takes</sys:String>
+    <sys:String x:Key="str.Snapshot.Auto.KeepsFailing">Auto stopped: the last {0} captures were unusable (see the capture status). Captured {1} usable snapshot(s).</sys:String>
     <sys:String x:Key="str.Snapshot.Auto.Stopped">Auto snapshot stopped  ·  captured {0}</sys:String>
     <sys:String x:Key="str.Snapshot.Saved">Saved snapshots</sys:String>
     <sys:String x:Key="str.Snapshot.Col.Size">Est. Size</sys:String>
@@ -1088,6 +1134,8 @@
     <sys:String x:Key="str.Export.SymbolsX64dbg">Symbols (x64dbg .dd64)</sys:String>
     <sys:String x:Key="str.Export.SymbolsGhidra">Symbols (Ghidra .txt)</sys:String>
     <sys:String x:Key="str.Export.SymbolsIda">Symbols (IDA .idc)</sys:String>
+    <sys:String x:Key="str.Tip.Export.SymbolsX64dbg">A label for every loaded object, as an x64dbg database. Objects live on the heap, so the labels are right for this run of the game only: in x64dbg, attach to the running game, then File → Database → Import database.</sys:String>
+    <sys:String x:Key="str.Tip.Export.SymbolsGhidra">A name for every loaded object, one per line, for Ghidra's own ImportSymbolsScript.py (Window → Script Manager). Objects live on the heap, so the addresses are right for this run of the game only: use it on a live Ghidra debugger session or a memory dump of the same run.</sys:String>
     <sys:String x:Key="str.Export.SdkHeader">SDK Header (.h)</sys:String>
     <sys:String x:Key="str.Export.Usmap">USMAP (.usmap)</sys:String>
     <sys:String x:Key="str.Export.DumpAll">Dump All Metadata (.jsonl)</sys:String>
@@ -1707,6 +1755,7 @@
     <sys:String x:Key="str.TP.LibParentRelative">⚠ The library was not changed: the current pose came from a PARENT-RELATIVE read (an attached pawn whose world position could not be read), so these numbers are not world coordinates. Try again while the game is responding (focus it, or turn on Keep Foreground), or once off the vehicle or mount.</sys:String>
     <sys:String x:Key="str.TP.LastEmpty">No last position yet — it is auto-saved just before a jump, unless the position then could not be read in world coordinates (a parent-relative read on a vehicle or mount).</sys:String>
     <sys:String x:Key="str.TP.LastEmptySummary">(none yet — auto-saved just before a jump)</sys:String>
+    <sys:String x:Key="str.TP.NotThere">Not at {0}: the move ran, but the game put the pawn back.</sys:String>
     <sys:String x:Key="str.TP.CodeParentRelative">Refused: the position came from a parent-relative read (an attached pawn), not world coordinates — nothing moved.</sys:String>
     <sys:String x:Key="str.TP.LastHint">The dumper records where you were just before a jump (Recall, Force, BugItGo, cursor, TP facing, TP to coordinates, a library entry), so you can undo a jump that went wrong. When that position cannot be read in world coordinates (a parent-relative read on a vehicle or mount), the slot keeps the previous one. This slot is managed by the system — you can't save into it, only recall it.</sys:String>
     <sys:String x:Key="str.TP.RecallLast">Recall last</sys:String>
@@ -1798,7 +1847,7 @@
     <sys:String x:Key="str.TP.GmRefresh">↻</sys:String>
     <sys:String x:Key="str.TP.GmCopyScript">Add to CE</sys:String>
     <sys:String x:Key="str.Tip.TP.GmOn">Turn God Mode ON (clear bCanBeDamaged). Idempotent; the DLL re-asserts the bit every ~300 ms so it survives respawns.</sys:String>
-    <sys:String x:Key="str.Tip.TP.GmOff">Turn God Mode OFF (restore bCanBeDamaged) and stop the re-assert worker.</sys:String>
+    <sys:String x:Key="str.Tip.TP.GmOff">Turn God Mode OFF: the flags it changed on the pawn are put back, and the re-assert worker stops. A pawn the game itself protects (a cutscene, a tutorial) stays protected; press again, with nothing held, to set its bCanBeDamaged anyway.</sys:String>
     <sys:String x:Key="str.Tip.TP.GmRefresh">Re-read the live God Mode state. ON = held; ON (pending) = armed, no pawn yet; ON (contested) = the game just reset it and the hold takes it back; ON (not held) = immune, but not by us; OFF = can be damaged; Unknown = no pawn and nothing requested.</sys:String>
     <sys:String x:Key="str.Tip.TP.GmCopyScript">Add a self-contained Cheat Engine AA record (tick = ON, untick = OFF) that drives God Mode via the DLL mailbox. Pushed straight into CE via AOBMaker, or copied as paste-able CE memory-record XML if AOBMaker isn't connected (right-click the address list → Paste). Works offline — no pipe / UI connection needed.</sys:String>
 
@@ -1822,6 +1871,7 @@
     <sys:String x:Key="str.Force.TemplatesOnly">Only templates of {0} exist right now ({1}: class default objects and their subobjects), and a Force never writes a template, since every later spawn copies it. To change one anyway, edit its address from the Instances tab.</sys:String>
     <sys:String x:Key="str.TP.StArmed">⏳ Hold @0 on {0} is ARMED but holding nothing yet — no live instance of {1} or any subclass exists right now. It applies as soon as one spawns; Reset releases it.</sys:String>
     <sys:String x:Key="str.TP.StGodModeNotWritten">⚠ Force {0}: the pawn was found, but its protection flag could not be written (DLL error {1}).</sys:String>
+    <sys:String x:Key="str.TP.StGodModeOffGameOwn">✓ God Mode is off: nothing is held any more. The game itself keeps this pawn from being damaged; press Force OFF again to end that too.</sys:String>
     <sys:String x:Key="str.TP.StGodModeOffNoPawn">✓ God Mode is off: nothing is held any more. There was no pawn to set back (it is made as the game makes it).</sys:String>
     <sys:String x:Key="str.TP.StHeldPending">Held at {0}×, and nothing to hold it on right now (menu or loading): the next pawn or level gets it.</sys:String>
     <sys:String x:Key="str.TP.StDirHeldPending">Held, and no pawn to hold it on right now (menu or loading): the next one gets it.</sys:String>
@@ -2218,6 +2268,12 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <!-- [SOLIDE-RELATED-STOPS] Detect Stealth Meter whose search of the player's objects stopped short. {0} = the causes. -->
     <sys:String x:Key="str.TP.StealthStopsLead"> ⚠ Not every object the player owns was searched, so a meter may have been missed: {0}.</sys:String>
     <sys:String x:Key="str.TP.FlyAlreadyFlying">Fly is off, but the pawn is already in flying mode (MovementMode = {0}{1}): the game's own flight, or a Fly that has not landed yet.</sys:String>
+    <sys:String x:Key="str.TP.FlyNoWorld">no world found yet: connect and scan, then enter gameplay</sys:String>
+    <sys:String x:Key="str.TP.FlyNoPawn">no pawn: enter gameplay first</sys:String>
+    <sys:String x:Key="str.TP.FlyNotRecognized">this pawn's movement fields were not recognized</sys:String>
+    <sys:String x:Key="str.TP.FlyNoMovement">no CharacterMovement on this pawn</sys:String>
+    <sys:String x:Key="str.TP.FlyKeysInForce">Keys: {0}.</sys:String>
+    <sys:String x:Key="str.TP.SeeThroughDepthInForce">Running at pierce depth {0}.</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOn">, collision on</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOff">, collision off</sys:String>
     <sys:String x:Key="str.ValueSearch.GroupDropped">⚠ {0:N0} more matching object(s) were let go to save the game's memory and are not in this list — use more distinctive values, or tick "Game classes only"</sys:String>
@@ -2308,7 +2364,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.Tip.Pointers.CopyScan">Copy AOB scan hit address to clipboard</sys:String>
     <sys:String x:Key="str.Tip.Pointers.ExtraScan">Run aggressive fallback scan for missing pointers, or for a GObjects that reads no objects</sys:String>
     <sys:String x:Key="str.Tip.Pointers.TestExtraScan">Simulate scan progress UI (dev testing only)</sys:String>
-    <sys:String x:Key="str.Tip.Pointers.ClearGameCache">Remove cached scan hints for the current game (next scan will try all patterns)</sys:String>
+    <sys:String x:Key="str.Tip.Pointers.ClearGameCache">Remove cached scan hints for the current game (next scan will try all patterns). Your UE version override and invoke timeout for it are kept.</sys:String>
     <sys:String x:Key="str.Tip.Pointers.ResetAllCache">Rename the entire cache file with a numbered backup (.001-.010) and start fresh</sys:String>
 
     <!-- Tooltips: Proxy Deploy -->

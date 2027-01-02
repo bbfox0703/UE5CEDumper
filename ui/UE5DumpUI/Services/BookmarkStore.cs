@@ -138,24 +138,7 @@ public sealed class BookmarkStore
     private void CopyAsideIfUnread(string peHash, string path)
     {
         if (!File.Exists(path) || (!_unread.Contains(peHash) && Parses(path))) return;
-        var name  = Path.GetFileName(path);
-        var fresh = AtomicFileHygiene.QuarantineNameFor(name, DateTime.UtcNow);
-        File.Copy(path, Path.Combine(_dir, fresh), overwrite: false);
-        _log?.Warn(Constants.LogCatView, $"BookmarkStore: {name} had not been read, copied aside to {fresh}");
-        try
-        {
-            // The copy just made is never a prune candidate, and it still counts toward the cap: hence the -1.
-            var others = Directory.EnumerateFiles(_dir, AtomicFileHygiene.CorruptPrefixFor(name) + "*")
-                                  .Select(p => Path.GetFileName(p)!)
-                                  .Where(n => !string.Equals(n, fresh, StringComparison.OrdinalIgnoreCase));
-            foreach (var stale in AtomicFileHygiene.SelectCorruptCopiesToPrune(
-                         others, name, AtomicFileHygiene.MaxCorruptCopies - 1))
-                File.Delete(Path.Combine(_dir, stale));
-        }
-        catch (Exception ex)
-        {
-            _log?.Warn(Constants.LogCatView, $"BookmarkStore: pruning old copies failed: {ex.Message}");
-        }
+        UnreadFileCopies.CopyAside(path, _log, Constants.LogCatView, nameof(BookmarkStore));
     }
 
     private static bool Parses(string path)

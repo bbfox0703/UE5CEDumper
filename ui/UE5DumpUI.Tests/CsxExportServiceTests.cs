@@ -90,13 +90,14 @@ public class StubDumpService : IDumpService
     public virtual Task WriteMemAsync(string addr, byte[] data, CancellationToken ct = default) => throw new NotImplementedException();
     public Task WatchAsync(string addr, int size, int intervalMs, CancellationToken ct = default) => throw new NotImplementedException();
     public Task UnwatchAsync(string addr, CancellationToken ct = default) => throw new NotImplementedException();
-    public virtual Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, int arrayLimit = 64, CancellationToken ct = default)
+    public virtual Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, CancellationToken ct = default)
         => Task.FromResult(new WorldWalkResult
         {
             WorldAddr = "0xA8B0", WorldName = "TestWorld",
             LevelAddr = "0x4500", LevelName = "PersistentLevel", LevelOffset = 0x30,
         });
     public virtual Task<FindInstancesResult> FindInstancesAsync(string className, bool exactMatch = false, int limit = 500, bool newestFirst = false, string nameFilter = "", IReadOnlyList<string>? excludeClasses = null, CancellationToken ct = default) => throw new NotImplementedException();
+    public virtual Task<FindInstancesResult> FindInstancesDerivedFromAsync(string baseClassName, int limit = 500, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<LiveInstanceResult> FindLiveInstanceAsync(string className, CancellationToken ct = default) => throw new NotImplementedException();
     public Task<CePointerInfo> GetCePointerInfoAsync(string addr, int fieldOffset = 0, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<PackedConstsResult> SetPackedConstsAsync(int alignBits = 0, ulong ptrMaskBits = 0, bool force = false, int serialOff = -1, CancellationToken ct = default) => throw new NotImplementedException();
@@ -112,6 +113,7 @@ public class StubDumpService : IDumpService
     public virtual Task<FindPropertyXrefsResult> FindFunctionsByClassAsync(string classAddr, bool gameOnly = true, int maxResults = 200, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<string> GetFunctionCodeAddrAsync(string funcAddr, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<FunctionPropRefsResult> WalkFunctionPropsAsync(string funcAddr, CancellationToken ct = default) => throw new NotImplementedException();
+    public virtual Task<FunctionScriptResult> WalkFunctionScriptAsync(string funcAddr, int first, int limit, bool inlineTemps, CancellationToken ct = default) => throw new NotImplementedException();
     // virtual: the USMAP exporter collects enums before it collects classes, so a test of
     // the CLASS collector has to be able to answer this without throwing.
     public virtual Task<List<EnumDefinition>> ListEnumsAsync(CancellationToken ct = default) => throw new NotImplementedException();
@@ -138,7 +140,7 @@ public class StubDumpService : IDumpService
     public Task<ApplyRescanResult> ApplyRescanAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public Task TriggerScanAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public Task<ScanStatusResult> GetScanStatusAsync(CancellationToken ct = default) => throw new NotImplementedException();
-    public virtual Task<InvokeFunctionResult> InvokeFunctionAsync(string funcName, string? instanceAddr = null, string? className = null, int parmsSize = 0, string? paramsHex = null, bool directCall = false, IReadOnlyList<InvokeStringParam>? stringParams = null, string? expectClassAddr = null, CancellationToken ct = default) => throw new NotImplementedException();
+    public virtual Task<InvokeFunctionResult> InvokeFunctionAsync(string funcName, string? instanceAddr = null, string? className = null, int parmsSize = 0, string? paramsHex = null, bool directCall = false, IReadOnlyList<InvokeStringParam>? stringParams = null, string? expectClassAddr = null, string? classPath = null, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<int> GetDebugCameraStateAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<int> SetDebugCameraAsync(bool enable, CancellationToken ct = default) => throw new NotImplementedException();
     /// <summary>Wraps <see cref="SetDebugCameraAsync"/> with no template verdict, as an older DLL answers, so a fake that
@@ -1886,6 +1888,170 @@ public class CsxExportServiceTests
         Assert.Contains("Vartype=\"Byte\"", csx);     // BoolProperty
         // The value struct is NOT emitted as a raw byte blob
         Assert.DoesNotContain("Vartype=\"Array of byte\"", csx);
+    }
+
+    // [CSX-STRUCT-ARRAY-NESTED-2027-01-01] The element's own member list (StructFields) is one level deep: a struct in it
+    // has no members and a container no elements. The shared resolver has walked the element, so its walk is what is shown.
+    private List<LiveFieldValue> Stages(string data = "0x5000")
+    {
+        foreach (var (at, map) in new[] { ("0x5000", "0x7000"), ("0x5040", "0x8000") })
+            _dump.RegisterStruct(at, new InstanceWalkResult
+            {
+                Fields =
+                [
+                    new() { Name = "Id", TypeName = "IntProperty", Offset = 0, Size = 4 },
+                    new() { Name = "Spot", TypeName = "StructProperty", Offset = 8, Size = 12, StructTypeName = "Vector",
+                            StructClassAddr = "0xVECTOR", StructDataAddr = at == "0x5000" ? "0x5008" : "0x5048" },
+                    new() { Name = "bOpen", TypeName = "BoolProperty", Offset = 0x14, Size = 1, BoolBitIndex = 2, BoolFieldMask = 4 },
+                    new() { Name = "Scores", TypeName = "MapProperty", Offset = 0x18, Size = 8, MapCount = 1,
+                            MapKeyType = "NameProperty", MapValueType = "IntProperty", MapKeySize = 8, MapValueSize = 4, MapValueOffset = 8,
+                            MapDataAddr = map, MapElements = [new() { Index = 0, Key = "Best", Value = "9" }] },
+                ],
+            });
+        foreach (var at in new[] { "0x5008", "0x5048" })
+            _dump.RegisterStruct(at, new InstanceWalkResult
+            {
+                Fields = [new() { Name = "X", TypeName = "FloatProperty", Offset = 0, Size = 4 },
+                          new() { Name = "Y", TypeName = "FloatProperty", Offset = 4, Size = 4 }],
+            });
+        List<StructSubFieldValue> shallow() =>
+        [
+            new() { Name = "Id", TypeName = "IntProperty", Offset = 0, Size = 4 },
+            new() { Name = "Spot", TypeName = "StructProperty", Offset = 8, Size = 12 },
+            new() { Name = "bOpen", TypeName = "BoolProperty", Offset = 0x14, Size = 1 },
+            new() { Name = "Scores", TypeName = "MapProperty", Offset = 0x18, Size = 8 },
+        ];
+        return
+        [
+            new() { Name = "Stages", TypeName = "ArrayProperty", Offset = 0x40, Size = 16, ArrayCount = 2,
+                    ArrayInnerType = "StructProperty", ArrayElemSize = 0x40, ArrayStructType = "FStage",
+                    ArrayStructClassAddr = "0xSTAGE", ArrayDataAddr = data,
+                    ArrayElements = [new() { Index = 0, StructFields = shallow() }, new() { Index = 1, StructFields = shallow() }] },
+        ];
+    }
+
+    [Fact]
+    public async Task GenerateCsx_StructArray_OpensTheStructsAndMapsInsideAnElement()
+    {
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", Stages(), drilldownDepth: 2, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("<Element Offset=\"0\" Vartype=\"4 Bytes\" Bytesize=\"4\" OffsetHex=\"00000000\" Description=\"[0] / Id\"", csx);
+        Assert.Contains("OffsetHex=\"0000004C\" Description=\"[1] / Spot.Y\"", csx);   // 0x40 + 8 + 4
+        Assert.Contains("Description=\"[1] / bOpen (bit 2, mask 0x04)\"", csx);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(csx, "<Structure Name=\"Scores\"").Count);
+        Assert.Contains("OffsetHex=\"00000008\" Description=\"[0] Best\"", csx);
+        Assert.DoesNotContain("Array of byte", csx);   // the struct is no raw block any more
+        var doc = System.Xml.Linq.XDocument.Parse(csx);
+        Assert.NotNull(doc.Root);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_StructArray_AMapInsideAnElementCostsItsOwnLevel()
+    {
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", Stages(), drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"[1] / Spot.X\"", csx);          // a struct costs none
+        Assert.Contains("Description=\"[0] / Scores\"", csx);
+        Assert.DoesNotContain("<Structure Name=\"Scores\"", csx);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_StructArray_AMemberStructWithNothingReflectedKeepsItsBytes()
+    {
+        var fields = Stages();
+        foreach (var at in new[] { "0x5008", "0x5048" }) _dump.RegisterStruct(at, new InstanceWalkResult { Fields = [] });
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("<Element Offset=\"8\" Vartype=\"Array of byte\" Bytesize=\"12\" OffsetHex=\"00000008\" Description=\"[0] / Spot\"", csx);
+        Assert.Contains("OffsetHex=\"00000048\" Description=\"[1] / Spot\"", csx);
+        Assert.Contains("Description=\"[1] / Id\"", csx);
+    }
+
+    /// <summary>[CSX-EMPTY-STRUCT-ROW-2027-01-01] A member struct with nothing reflected (an opaque handle) keeps its bytes wherever
+    /// a struct is opened: at the top, two levels down, and in a map's value. Copy CE XML lists it nowhere, as before.
+    /// </summary>
+    [Fact]
+    public async Task GenerateCsx_AMemberStructWithNothingReflected_KeepsItsBytesInAnyStruct()
+    {
+        var dump = new ByClassDump();
+        LiveFieldValue at(string name, string cls, string addr, int off, int size) => new()
+            { Name = name, TypeName = "StructProperty", Offset = off, Size = size, StructTypeName = cls, StructClassAddr = cls, StructDataAddr = addr };
+        foreach (var (outer, inner, handle) in new[] { ("0x100", "0x110", "0x118"), ("0x908", "0x918", "0x920") })
+        {
+            dump.Walks[(outer, "FOuter")] = [new() { Name = "Id", TypeName = "IntProperty", Offset = 0, Size = 4 }, at("In", "FInner", inner, 0x10, 0x28)];
+            dump.Walks[(inner, "FInner")] = [new() { Name = "W", TypeName = "FloatProperty", Offset = 0, Size = 4 }, at("Ctx", "FHandle", handle, 8, 0x18)];
+            dump.Walks[(handle, "FHandle")] = [];
+        }
+        var fields = new List<LiveFieldValue>
+        {
+            at("Top", "FOuter", "0x100", 0x40, 0x38),
+            new() { Name = "ByName", TypeName = "MapProperty", Offset = 0x80, Size = 80, MapCount = 1, MapKeyType = "NameProperty", MapValueType = "StructProperty",
+                    MapKeySize = 8, MapValueSize = 0x38, MapValueOffset = 8, MapValueStructAddr = "FOuter", MapValueStructType = "FOuter",
+                    MapDataAddr = "0x900", MapElements = [new() { Index = 0, Key = "A" }] },
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(dump, "Holder", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Vartype=\"Array of byte\" Bytesize=\"24\" OffsetHex=\"00000058\" Description=\"FOuter / In.Ctx\"", csx);   // 0x40 + 0x10 + 8
+        Assert.Contains("Description=\"FOuter / In.W\"", csx);
+        Assert.Matches("Vartype=\"Array of byte\" Bytesize=\"24\" OffsetHex=\"00000020\" Description=\"[^\"]*In\\.Ctx\"", csx);          // 8 + 0x10 + 8
+
+        var structs = await CeXmlExportService.ResolveStructFieldsAsync(dump, fields);
+        Assert.Equal(new[] { "Id", "In.W" }, structs["0x100"].Select(f => f.Name));
+    }
+
+    /// <summary>An element and its own first member struct share an address: what was walked as the member is not the
+    /// element.</summary>
+    [Fact]
+    public async Task GenerateCsx_StructArray_AnElementIsNotTakenForItsFirstMemberStruct()
+    {
+        List<LiveFieldValue> element(string head) =>
+        [
+            new() { Name = "Head", TypeName = "StructProperty", Offset = 0, Size = 8, StructTypeName = "FInner",
+                    StructClassAddr = "0xINNER", StructDataAddr = head },
+            new() { Name = "Count", TypeName = "IntProperty", Offset = 8, Size = 4 },
+        ];
+        var dump = new ByClassDump();
+        dump.Walks[("0x5000", "0xELEM")] = element("0x5000");
+        dump.Walks[("0x5010", "0xELEM")] = element("0x5010");
+        dump.Walks[("0x5000", "0xINNER")] = dump.Walks[("0x5010", "0xINNER")] =
+            [new() { Name = "Hp", TypeName = "IntProperty", Offset = 0, Size = 4 }];
+        List<StructSubFieldValue> shallow() =>
+            [new() { Name = "Head", TypeName = "StructProperty", Offset = 0, Size = 8 }, new() { Name = "Count", TypeName = "IntProperty", Offset = 8, Size = 4 }];
+        // The view of element 0 itself, with the array that holds it beside it.
+        var fields = element("0x5000");
+        fields.Add(new() { Name = "Elems", TypeName = "ArrayProperty", Offset = 0x40, Size = 16, ArrayCount = 2, ArrayInnerType = "StructProperty",
+            ArrayElemSize = 0x10, ArrayStructType = "FElem", ArrayStructClassAddr = "0xELEM", ArrayDataAddr = "0x5000",
+            ArrayElements = [new() { Index = 0, StructFields = shallow() }, new() { Index = 1, StructFields = shallow() }] });
+
+        var csx = await CsxExportService.GenerateCsxAsync(dump, "FElem", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        foreach (var i in new[] { 0, 1 })
+        {
+            Assert.Contains($"Description=\"[{i}] / Head.Hp\"", csx);
+            Assert.Contains($"Description=\"[{i}] / Count\"", csx);
+        }
+        Assert.Contains("Description=\"FInner / Hp\"", csx);   // and the member is still the member
+        Assert.DoesNotContain("FInner / Count", csx);
+    }
+
+    private sealed class ByClassDump : StubDumpService
+    {
+        public readonly Dictionary<(string, string), List<LiveFieldValue>> Walks = new();
+        public override Task<InstanceWalkResult> WalkInstanceAsync(string addr, string? classAddr = null, int arrayLimit = 64,
+            int previewLimit = 2, bool fillGaps = false, bool lean = false, CancellationToken ct = default)
+            => Task.FromResult(new InstanceWalkResult { Address = addr, Fields = Walks[(addr, classAddr ?? "")] });
+    }
+
+    [Fact]
+    public async Task GenerateCsx_StructArray_AnElementThatWasNotWalkedKeepsItsOwnMembers()
+    {
+        var fields = Stages("0x9000");   // nothing there answers
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "SaveData", fields, drilldownDepth: 2, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"[0] / Id\"", csx);
+        Assert.Contains("OffsetHex=\"00000048\" Description=\"[1] / Spot\"", csx);
     }
 
     [Fact]

@@ -776,6 +776,55 @@ public class SnapshotStoreTests : IDisposable
         Assert.Equal("c", Assert.Single(await _store.ListSnapshotsAsync(ct)).Label);
     }
 
+    // [SNAPSHOT-QUOTA-FREE-PAGES] A snapshot deleted by hand leaves its pages in the file: they are not in use, and a
+    // quota that counted them would delete snapshots that fit.
+    [Fact]
+    public async Task EnforceQuota_CountsThePagesInUseAndGivesTheFreeOnesBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        async Task<long> Seed(string label, int objects)
+        {
+            long id = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = label }, ct);
+            int n = await _store.WriteChunkAsync(id, Enumerable.Range(1, objects)
+                .Select(i => MakeObject(i, ("X", "IntProperty", "01000000"), ("Y", "IntProperty", "02000000"))).ToArray(), ct);
+            await _store.FinalizeSnapshotAsync(id, objects, n, ct);
+            return id;
+        }
+        long big = await Seed("big", 3000);
+        await Seed("a", 200);
+        await Seed("b", 200);
+        await _store.DeleteSnapshotAsync(big, reclaim: false, ct);
+        await _store.EnforceQuotaAsync(0, ct);                    // folds the WAL: the file now has its full size
+        long quota = new FileInfo(_store.DatabasePath).Length / 2;
+
+        Assert.True((await _store.ListSnapshotsAsync(ct)).Sum(m => m.EstBytes) < quota, "the estimate counts free pages");
+        Assert.Equal(0, await _store.EnforceQuotaAsync(quota, ct));
+        Assert.Equal(new[] { "b", "a" }, (await _store.ListSnapshotsAsync(ct)).Select(m => m.Label));
+        Assert.True(new FileInfo(_store.DatabasePath).Length <= quota, "the free pages were not given back");
+    }
+
+    // [SNAPSHOT-RETENTION-UNUSABLE] A capture marked unusable goes before the next one: it takes no place of a good one.
+    [Theory]
+    [InlineData(1, 0, 1)]     // keep the newest one
+    [InlineData(2, 0, 0)]     // both good ones fit
+    [InlineData(0, 1, 1)]     // a one-byte quota: the newest is kept
+    public async Task Retention_RanksTheUsableSnapshotsOnly(int keep, long quota, int expectDropped)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedSnapshotAsync("a", 1, ct);
+        await SeedSnapshotAsync("b", 2, ct);
+        long bad = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = "bad" }, ct);
+        await using (var s = await _store.BeginCaptureSessionAsync(ct))
+            await s.CompleteSnapshotAsync(bad, 1, s.WriteChunk(bad, new[] { MakeObject(3, ("X", "IntProperty", "01000000")) }, ct),
+                                          isUsable: false, ct: ct);
+
+        int dropped = keep > 0 ? await _store.EnforceCountAsync(keep, ct) : await _store.EnforceQuotaAsync(quota, ct);
+
+        Assert.Equal(expectDropped, dropped);
+        Assert.Equal(expectDropped == 0 ? new[] { "b", "a" } : new[] { "b" },
+            (await _store.ListSnapshotsAsync(ct)).Where(m => m.IsUsable).Select(m => m.Label));
+    }
+
     [Fact]
     public async Task EnforceQuota_UnlimitedIsNoOp()
     {

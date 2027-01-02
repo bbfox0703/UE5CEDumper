@@ -102,6 +102,7 @@ public class SnapshotViewModelTests : IDisposable
         public bool? LastAutoSkipNoise;
         public string? LastNumericFamily;
         public int ArraysCutPerChunk;
+        public bool WorkerFaults;
 
         public override Task<int> BeginSnapshotAsync(string dataType, CancellationToken ct = default)
         {
@@ -121,7 +122,7 @@ public class SnapshotViewModelTests : IDisposable
             var r = new SnapshotChunkResult
             {
                 Total = 3, WalkMs = 5, SerializeMs = 2,
-                ReadMs = 3, RxLogMs = 1, ParseMs = 7, BuildMs = 4, ArraysCut = ArraysCutPerChunk,
+                ReadMs = 3, RxLogMs = 1, ParseMs = 7, BuildMs = 4, ArraysCut = ArraysCutPerChunk, WorkerFaulted = WorkerFaults,
             };
             if (offset == 0)
             {
@@ -363,6 +364,33 @@ public class SnapshotViewModelTests : IDisposable
         Assert.True(stopped.Success, "str.Snapshot.Auto.Stopped missing from en.axaml");
         Assert.Contains("stopped", stopped.Groups[1].Value, StringComparison.Ordinal);
         Assert.Contains("{0}", stopped.Groups[1].Value, StringComparison.Ordinal);
+    }
+
+    // [AUTOSNAP-COUNTS-UNUSABLE] "Take N snapshots" means N the user can query; an unusable one is deleted before the
+    // next capture.
+    [Theory]
+    [InlineData(false, "Auto done: captured 1")]
+    [InlineData(true, "captured 0")]
+    public async Task AutoSnapshot_FixedCount_CountsTheUsableOnes(bool faults, string expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var vm = new SnapshotViewModel(new CaptureStub { WorkerFaults = faults }, _store, new MockLoggingService())
+        {
+            SelectedScope = "NumericNoByte", GameOnly = true,
+            RetentionMode = AutoSnapshotRetentionMode.FixedCount, AutoSnapshotCount = 1,
+        };
+        vm.SetEngineState(new EngineState { PeHash = "PEHASH", UEVersion = 504, ModuleBase = "7FF600000000", ProcessCreationTime = "01D9ABCDEF012345" });
+
+        vm.AutoSnapshotEnabled = true;
+        var loop = vm.AutoLoopTaskForTests!;
+        for (int i = 0; i < 300 && !loop.IsCompleted && !vm.AutoStatusText.Contains("next snapshot", StringComparison.Ordinal); i++)
+            await Task.Delay(50, ct);
+        var status = vm.AutoStatusText;
+        vm.AutoSnapshotEnabled = false;
+        await loop.WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        Assert.Contains(expected, status, StringComparison.Ordinal);
+        Assert.Equal(!faults, Assert.Single(await _store.ListSnapshotsAsync(ct)).IsUsable);
     }
 
     [Fact]

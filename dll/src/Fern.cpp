@@ -3800,13 +3800,22 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // (AND). Only an empty-empty request is rejected.
             if (className.empty() && nameFilter.empty())
                 return Renge::MakeError(id, "Missing class_name or name_filter").dump();
+            // Which objects ARE of the class, by derivation: a name that contains the class's answers another question
+            // (ActorComponent for Actor, and no BP_Hero_C). The name test's own options do not apply to it.
+            const bool derived = request.value("derived", false);
+            if (derived && className.empty())
+                return Renge::MakeError(id, "Missing class_name").dump();
 
             // buildHistogram=true: full-pool class tally + exclude-before-cap (the
             // pipe path always needs the picker histogram).
-            auto rset = Aura::FindInstancesByClass(className, exactMatch, limit, newestFirst, nameFilter, excludeClasses, /*buildHistogram=*/true);
+            int32_t derivedTotal = 0;   // asked for, so that `truncated` is exact
+            auto rset = derived
+                ? Aura::FindInstancesDerivedFrom(className, limit, 0, &derivedTotal)
+                : Aura::FindInstancesByClass(className, exactMatch, limit, newestFirst, nameFilter, excludeClasses, /*buildHistogram=*/true);
 
             // Diagnostic: if name resolution ratio is low, dump FNamePool state
-            if (rset.nonNull > 1000 && rset.named > 0) {
+            // (`named` of a derivation walk counts its matches, so there is no ratio to read there.)
+            if (!derived && rset.nonNull > 1000 && rset.named > 0) {
                 double namedRatio = static_cast<double>(rset.named) / rset.nonNull;
                 if (namedRatio < 0.70) {
                     Sein::Warn("PIPE:find", "Low name resolution ratio: %.1f%% (%d/%d) — running FNamePool diagnostics",
@@ -3840,6 +3849,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // mirroring the value-scan begin/refine responses.
             data["class_histogram"] = HistogramToJson(rset.classHistogram, kClassHistogramMaxRows);
             data["class_distinct"]  = rset.classDistinct;
+            if (derived) data["derived"] = true;   // a DLL that does not know the key answers the name test, and no such field
             // std::move — find_instances caps at 50000 rows.
             return Renge::MakeResponse(id, std::move(data)).dump();
         }
@@ -6746,6 +6756,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Path 2 only: the disassembler hit its instruction budget, so `props`
             // is a prefix rather than the whole story.
             data["budget_hit"]   = res.budgetHit;
+            // Path 1 only: every statement was understood, so each read and write is exact.
+            if (res.method == "bytecode") data["decoded"] = res.decoded;
             json arr = json::array();
             for (const auto& r : res.refs) {
                 json rj;
@@ -6772,6 +6784,55 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 arr.push_back(rj);
             }
             data["props"] = arr;
+            return Renge::MakeResponse(id, data).dump();
+        }
+
+        // === walk_function_script: a Blueprint function's bytecode, one statement a line ===
+        if (cmd == Renge::CMD_WALK_FUNCTION_SCRIPT) {
+            std::string addrStr = request.value("func_addr", "");
+            if (addrStr.empty()) return Renge::MakeError(id, "Missing func_addr").dump();
+            const uintptr_t funcAddr = Renge::StrToAddr(addrStr);
+            const int32_t first = (std::max)(0, IntOf(request, "first", 0));
+            const int32_t limit = std::clamp(IntOf(request, "limit", 5000), 1, 20000);
+
+            const auto res = Aura::WalkFunctionScript(funcAddr, first, limit, request.value("inline_temps", false));
+
+            json data;
+            data["query_addr"]   = addrStr;
+            data["func_name"]    = Ubel::GetName(funcAddr);
+            data["owner_class"]  = Ubel::GetName(Ubel::GetOuter(funcAddr));
+            data["method"]       = res.method;
+            data["script_bytes"] = res.scriptBytes;
+            data["complete"]     = res.complete;
+            if (!res.stop.empty()) { data["stop"] = res.stop; data["stop_at"] = res.stopAt; }
+            data["odd_jumps"]    = res.oddJumps;
+            data["total"]        = res.total;
+            if (res.inlined >= 0) data["inlined"] = res.inlined;
+            data["first"]        = res.first;
+            data["truncated"]    = res.truncated;
+            json entries = json::array();
+            for (const auto& e : res.entries) entries.push_back({ { "at", e.offset }, { "name", e.name } });
+            data["entries"] = entries;
+            json lines = json::array();
+            for (const auto& l : res.lines) {
+                const char* op = Phrase::OpName(l.code.op);
+                json lj = { { "at", l.code.at }, { "op", op ? op : "" }, { "text", l.code.text } };
+                if (l.statement != l.code.at) lj["statement"] = l.statement;
+                if (l.code.target >= 0) lj["target"] = l.code.target;
+                if (!l.code.calls.empty()) {
+                    json calls = json::array();
+                    for (const auto& c : l.code.calls) {
+                        json cj = { { "name", c.name } };
+                        if (c.func) cj["func_addr"] = Renge::AddrToStr(static_cast<uintptr_t>(c.func));
+                        if (c.entry >= 0) cj["entry"] = c.entry;
+                        calls.push_back(std::move(cj));
+                    }
+                    lj["calls"] = std::move(calls);
+                }
+                if (!l.events.empty()) lj["events"] = l.events;   // indices into `entries`
+                lines.push_back(std::move(lj));
+            }
+            data["lines"] = std::move(lines);
             return Renge::MakeResponse(id, data).dump();
         }
 
@@ -7431,6 +7492,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // ── invoke_function: Call ProcessEvent via pipe (bypasses CE executeCodeEx) ──
         if (cmd == Renge::CMD_INVOKE_FUNCTION) {
             std::string className   = request.value("class_name", "");
+            const std::string classPath = request.value("class_path", "");
             std::string funcName    = request.value("func_name", "");
             std::string instAddrStr = request.value("instance_addr", "");
             std::string paramsHex   = request.value("params_hex", "");
@@ -7458,7 +7520,17 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             } else if (!className.empty()) {
                 // The user-facing resolver (Aura.h). A cut-short walk is not "no instance": the Self-Test reads that
                 // text as the class being absent.
-                const Aura::UserInstance found = Aura::ResolveUserInstance(className);
+                // [INVOKE-CLASS-PATH-2027-01-01] With the path the class is that one or none, never another of its name.
+                uintptr_t pathClass = 0;
+                if (!classPath.empty()) {
+                    bool cut = false;
+                    pathClass = Aura::FindClassByPath(classPath, &cut);
+                    if (!pathClass)
+                        return Renge::MakeError(id, cut ? Renge::InstanceLookupCancelledText(className)
+                                                        : Renge::ClassPathNotFoundText(classPath)).dump();
+                }
+                const Aura::UserInstance found = pathClass ? Aura::ResolveUserInstanceOf(pathClass)
+                                                           : Aura::ResolveUserInstance(className);
                 if (found.pick == Aura::UserPick::Cancelled) {
                     return Renge::MakeError(id, Renge::InstanceLookupCancelledText(className)).dump();
                 }

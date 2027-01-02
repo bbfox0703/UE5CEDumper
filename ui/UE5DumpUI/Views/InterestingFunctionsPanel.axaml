@@ -192,6 +192,14 @@
                         BorderThickness="1" BorderBrush="#C586C0"
                         Padding="6,2" FontSize="11"
                         Cursor="Hand"/>
+                <Button Content="{StaticResource str.Script.Open}"
+                        Command="{Binding $parent[UserControl].((vm:InterestingFunctionsViewModel)DataContext).ShowFuncScriptCommand}"
+                        CommandParameter="{Binding}"
+                        ToolTip.Tip="{StaticResource str.Tip.Script.Open}"
+                        Foreground="#9CDCFE" Background="Transparent"
+                        BorderThickness="1" BorderBrush="#9CDCFE"
+                        Padding="6,2" FontSize="11"
+                        Cursor="Hand"/>
                 <Button Content="{StaticResource str.IF.OpenLive}"
                         Command="{Binding $parent[UserControl].((vm:InterestingFunctionsViewModel)DataContext).OpenInLiveWalkerCommand}"
                         CommandParameter="{Binding}"

@@ -755,10 +755,9 @@ public sealed class DumpService : IDumpService
         return all;
     }
 
-    public async Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, int arrayLimit = 64, CancellationToken ct = default)
+    public async Task<WorldWalkResult> WalkWorldAsync(int actorLimit = 200, CancellationToken ct = default)
     {
         var req = new JsonObject { ["cmd"] = "walk_world", ["limit"] = actorLimit };
-        if (arrayLimit != 64) req["array_limit"] = arrayLimit;
         var res = await _pipe.SendAsync(req, ct);
         CheckResponse(res);
 
@@ -824,11 +823,28 @@ public sealed class DumpService : IDumpService
         };
         // Server-side class-noise exclusion (omitted from the wire when empty).
         AttachExcludeClasses(req, excludeClasses);
-        var res = await _pipe.SendAsync(req, ct);
+        return ParseInstances(await _pipe.SendAsync(req, ct));
+    }
+
+    public async Task<FindInstancesResult> FindInstancesDerivedFromAsync(string baseClassName, int limit = Constants.InstancePickerRows, CancellationToken ct = default)
+    {
+        var req = new JsonObject
+        {
+            ["cmd"] = "find_instances",
+            ["class_name"] = baseClassName,
+            ["derived"] = true,
+            ["limit"] = limit,
+        };
+        return ParseInstances(await _pipe.SendAsync(req, ct));
+    }
+
+    private static FindInstancesResult ParseInstances(JsonObject res)
+    {
         CheckResponse(res);
 
         var result = new FindInstancesResult
         {
+            Derived = res["derived"]?.GetValue<bool>() ?? false,
             Scanned = res["scanned"]?.GetValue<int>() ?? 0,
             NonNull = res["non_null"]?.GetValue<int>() ?? 0,
             Named = res["named"]?.GetValue<int>() ?? 0,
@@ -1564,7 +1580,62 @@ public sealed class DumpService : IDumpService
             Unmapped     = res["unmapped"]?.GetValue<int>() ?? 0,
             // Absent on an older DLL ⇒ false, i.e. "no truncation reported".
             BudgetHit    = res["budget_hit"]?.GetValue<bool>() ?? false,
+            Decoded      = res["decoded"]?.GetValue<bool>() ?? false,
             Props        = props,
+        };
+    }
+
+    public async Task<FunctionScriptResult> WalkFunctionScriptAsync(
+        string funcAddr, int first, int limit, bool inlineTemps, CancellationToken ct = default)
+    {
+        var req = new JsonObject
+        {
+            ["cmd"] = "walk_function_script",
+            ["func_addr"] = funcAddr,
+            ["first"] = first,
+            ["limit"] = limit,
+            ["inline_temps"] = inlineTemps,
+        };
+        var res = await _pipe.SendAsync(req, ct);
+        CheckResponse(res);
+
+        static IEnumerable<JsonObject> Objects(JsonNode? list)
+            => (list as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>();
+
+        return new FunctionScriptResult
+        {
+            FuncName    = res["func_name"]?.GetValue<string>() ?? "",
+            OwnerClass  = res["owner_class"]?.GetValue<string>() ?? "",
+            Method      = res["method"]?.GetValue<string>() ?? "",
+            ScriptBytes = res["script_bytes"]?.GetValue<int>() ?? 0,
+            Complete    = res["complete"]?.GetValue<bool>() ?? false,
+            Stop        = res["stop"]?.GetValue<string>() ?? "",
+            OddJumps    = res["odd_jumps"]?.GetValue<int>() ?? 0,
+            Total       = res["total"]?.GetValue<int>() ?? 0,
+            Inlined     = res["inlined"]?.GetValue<int>() ?? 0,
+            First       = res["first"]?.GetValue<int>() ?? 0,
+            Truncated   = res["truncated"]?.GetValue<bool>() ?? false,
+            Entries     = Objects(res["entries"]).Select(e => new FunctionScriptEntry
+            {
+                At   = e["at"]?.GetValue<int>() ?? 0,
+                Name = e["name"]?.GetValue<string>() ?? "",
+            }).ToList(),
+            Lines       = Objects(res["lines"]).Select(l => new FunctionScriptLine
+            {
+                At     = l["at"]?.GetValue<int>() ?? 0,
+                Statement = l["statement"]?.GetValue<int>(),
+                Op     = l["op"]?.GetValue<string>() ?? "",
+                Text   = l["text"]?.GetValue<string>() ?? "",
+                Target = l["target"]?.GetValue<int>(),
+                Calls  = Objects(l["calls"]).Select(c => new FunctionScriptCall
+                {
+                    Name        = c["name"]?.GetValue<string>() ?? "",
+                    FuncAddress = c["func_addr"]?.GetValue<string>() ?? "",
+                    Entry       = c["entry"]?.GetValue<int>(),
+                }).ToList(),
+                Events = (l["events"] as JsonArray)?.Select(n => n?.GetValue<int>() ?? -1).ToList()
+                         ?? (IReadOnlyList<int>)Array.Empty<int>(),
+            }).ToList(),
         };
     }
 
@@ -3808,6 +3879,7 @@ public sealed class DumpService : IDumpService
         bool directCall = false,
         IReadOnlyList<InvokeStringParam>? stringParams = null,
         string? expectClassAddr = null,
+        string? classPath = null,
         CancellationToken ct = default)
     {
         var req = new JsonObject
@@ -3821,6 +3893,9 @@ public sealed class DumpService : IDumpService
 
         if (!string.IsNullOrEmpty(className))
             req["class_name"] = className;
+
+        if (!string.IsNullOrEmpty(classPath))
+            req["class_path"] = classPath;
 
         if (parmsSize > 0)
             req["parms_size"] = parmsSize;

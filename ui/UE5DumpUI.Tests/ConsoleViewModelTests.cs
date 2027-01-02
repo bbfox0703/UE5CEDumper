@@ -40,6 +40,9 @@ public class ConsoleViewModelTests
         /// pinned address was reused vs. a fresh null resolution.</summary>
         public List<string?> InstanceAddrHistory { get; } = new();
 
+        /// <summary>Every classPath passed to InvokeFunctionAsync, in order.</summary>
+        public List<string?> ClassPathHistory { get; } = new();
+
         /// <summary>[LEAD-CONSOLE-PIN-EXPECT-CLASS] Every expectClassAddr passed, in call order.</summary>
         public List<string?> ExpectClassHistory { get; } = new();
 
@@ -118,7 +121,7 @@ public class ConsoleViewModelTests
             string funcName, string? instanceAddr = null, string? className = null,
             int parmsSize = 0, string? paramsHex = null, bool directCall = false,
             IReadOnlyList<InvokeStringParam>? stringParams = null, string? expectClassAddr = null,
-            CancellationToken ct = default)
+            string? classPath = null, CancellationToken ct = default)
         {
             InvokeCallCount++;
             LastInvokeFunc = funcName;
@@ -126,6 +129,7 @@ public class ConsoleViewModelTests
             LastInvokeParmsSize = parmsSize;
             LastInvokeInstanceAddr = instanceAddr;
             InstanceAddrHistory.Add(instanceAddr);
+            ClassPathHistory.Add(classPath);
             ExpectClassHistory.Add(expectClassAddr);
             if (InvokeGate is { } gate)
                 await gate.Task;
@@ -197,7 +201,7 @@ public class ConsoleViewModelTests
                 FunctionFlags=FUNC_Exec | FUNC_Native, NumParms=0, ParmsSize=0 },
         new() { ClassName="UCheatManager", ClassAddr="0x1000", FuncName="God",
                 FunctionFlags=FUNC_Exec | FUNC_Native, NumParms=0, ParmsSize=0 },
-        new() { ClassName="MyGameCheatMgr", ClassAddr="0x2000", FuncName="GiveItem",
+        new() { ClassName="MyGameCheatMgr", ClassAddr="0x2000", ClassPath="/Script/MyGame.MyGameCheatMgr", FuncName="GiveItem",
                 FunctionFlags=FUNC_Exec, NumParms=1, ParmsSize=4 },
         new() { ClassName="PlayerController", ClassAddr="0x3000", FuncName="DebugTeleport",
                 FunctionFlags=FUNC_Exec | FUNC_BlueprintCallable, NumParms=3, ParmsSize=12 },
@@ -740,8 +744,10 @@ public class ConsoleViewModelTests
         string? capturedClass = null;
         string? capturedFunc = null;
         string? capturedAddr = null;
-        vm.RequestParameterInvoke += (cls, fn, addr) =>
+        string? capturedPath = null;
+        vm.RequestParameterInvoke += (cls, fn, addr, path) =>
         {
+            capturedPath = path;
             capturedClass = cls;
             capturedFunc = fn;
             capturedAddr = addr;
@@ -755,6 +761,7 @@ public class ConsoleViewModelTests
 
         Assert.Equal("MyGameCheatMgr", capturedClass);
         Assert.Equal("GiveItem", capturedFunc);
+        Assert.Equal("/Script/MyGame.MyGameCheatMgr", capturedPath);
         // The row's own UClass address rides along, so the handler never has to look the
         // class up in the capped list_classes page.
         Assert.Equal("0x2000", capturedAddr);
@@ -821,7 +828,7 @@ public class ConsoleViewModelTests
 
         string? capturedFunc = null;
         string? capturedAddr = null;
-        vm.RequestParameterInvoke += (_, fn, addr) => { capturedFunc = fn; capturedAddr = addr; };
+        vm.RequestParameterInvoke += (_, fn, addr, _) => { capturedFunc = fn; capturedAddr = addr; };
 
         // "giveitem 5" — GiveItem takes 1 param; we don't parse "5"
         // yet (FString-input gap), so route to dialog.
@@ -934,6 +941,57 @@ public class ConsoleViewModelTests
         Assert.Null(fake.InstanceAddrHistory[0]);
         Assert.Equal("0x1A2B3C", fake.InstanceAddrHistory[1]);
         Assert.Equal("0x1A2B3C", fake.LastInvokeInstanceAddr);
+    }
+
+    // [INVOKE-CLASS-PATH-2027-01-01] Two loaded classes can have one short name (two Blueprints in two folders). The run
+    // names the row's own class by its path, and one class's pinned object is never used for the other.
+    [Fact]
+    public async Task Two_classes_of_one_name_are_run_by_their_path_and_share_no_pin()
+    {
+        AllFunctionEntry Row(string path) => new()
+        {
+            ClassName = "BP_Cheats_C", ClassAddr = "0x1000", ClassPath = path, FuncName = "Heal",
+            FunctionFlags = FUNC_Exec, NumParms = 0,
+        };
+        var fake = new FakeDumpService
+        {
+            NextListResult = new AllFunctionsResult { Functions = [Row("/Game/A.BP_Cheats_C"), Row("/Game/B.BP_Cheats_C")] },
+            NextInvokeResult = new InvokeFunctionResult { Result = 0, InstanceAddr = "0x1A2B3C", InstancePick = "live" },
+        };
+        var vm = CreateVm(fake);
+        await vm.LoadCommand.ExecuteAsync(null);
+        foreach (var path in new[] { "/Game/A.BP_Cheats_C", "/Game/B.BP_Cheats_C", "/Game/A.BP_Cheats_C" })
+        {
+            vm.SelectedResult = vm.Results.Single(r => r.ClassPath == path);
+            await vm.RunSelectedCommand.ExecuteAsync(null);
+        }
+        Assert.Equal(["/Game/A.BP_Cheats_C", "/Game/B.BP_Cheats_C", "/Game/A.BP_Cheats_C"], fake.ClassPathHistory);
+        Assert.Equal([null, null, "0x1A2B3C"], fake.InstanceAddrHistory);
+    }
+
+    // [INVOKE-CLASS-PATH-2027-01-01] The retry after a pin that no longer works goes by the path too, both ways it fails.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_retry_after_a_dead_pin_names_the_class_by_its_path(bool throws)
+    {
+        var row = new AllFunctionEntry
+        {
+            ClassName = "BP_Cheats_C", ClassAddr = "0x1000", ClassPath = "/Game/A.BP_Cheats_C", FuncName = "Heal",
+            FunctionFlags = FUNC_Exec,
+        };
+        var ok = new InvokeFunctionResult { Result = 0, InstanceAddr = "0x1A2B3C", InstancePick = "live" };
+        var fake = new FakeDumpService { NextListResult = new AllFunctionsResult { Functions = [row] }, NextInvokeResult = ok };
+        var vm = CreateVm(fake);
+        await vm.LoadCommand.ExecuteAsync(null);
+        vm.SelectedResult = vm.Results.Single();
+        await vm.RunSelectedCommand.ExecuteAsync(null);
+        if (throws) fake.InvokeThrowQueue = new(new Exception?[] { new InvalidOperationException("Function not found") });
+        else fake.InvokeResultQueue = new([new InvokeFunctionResult { Result = -4 }, ok]);
+        await vm.RunSelectedCommand.ExecuteAsync(null);
+        Assert.Equal(3, fake.InvokeCallCount);
+        Assert.Null(fake.InstanceAddrHistory[2]);
+        Assert.Equal("/Game/A.BP_Cheats_C", fake.ClassPathHistory[2]);
     }
 
     // [FINDINSTANCE-SUBSTRING-USERFACING] A class name resolves to the class's own default object when nothing of it is

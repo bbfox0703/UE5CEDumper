@@ -553,6 +553,44 @@ public class AobUsageServiceTests : IDisposable
         Assert.True(file.Games.ContainsKey("CCCC2222DDDD3333"));
     }
 
+    // [AOBCACHE-CLEAR-USER-SETTINGS] "Clear This Game" forgets what the scans found, not what the user set.
+    [Theory]
+    [InlineData(503, 0)]
+    [InlineData(0, 9000)]
+    public async Task DeleteGame_KeepsTheVersionOverrideAndTheInvokeTimeout(int version, int timeoutMs)
+    {
+        var svc = CreateService();
+        await svc.RecordScanAsync(MakeState("AAAA0000BBBB1111", "Game1.exe"));
+        var file = await svc.LoadFileAsync();
+        var rec = file.Games["AAAA0000BBBB1111"];
+        (rec.UEVersionUserOverride, rec.InvokeTimeoutMs, rec.VersionDetectRev) = (version, timeoutMs, 7);
+        if (version != 0) rec.UEVersionUserOverrideAt = "2027-01-01T00:00:00Z";
+        if (timeoutMs != 0) rec.InvokeTimeoutMsAt = "2027-01-01T00:00:00Z";
+        var (versionAt, timeoutAt) = (rec.UEVersionUserOverrideAt, rec.InvokeTimeoutMsAt);
+        await File.WriteAllTextAsync(svc.FilePath, System.Text.Json.JsonSerializer.Serialize(file,
+            AobUsageJsonContext.Default.AobUsageFile), TestContext.Current.CancellationToken);
+
+        Assert.True(await svc.DeleteGameAsync("AAAA0000BBBB1111"));
+
+        rec = Assert.Single((await svc.LoadFileAsync()).Games).Value;
+        Assert.Equal(("AAAA0000BBBB1111", "Game1.exe", version, versionAt, timeoutMs, timeoutAt),
+            (rec.PeHash, rec.GameName, rec.UEVersionUserOverride, rec.UEVersionUserOverrideAt, rec.InvokeTimeoutMs, rec.InvokeTimeoutMsAt));
+        Assert.Equal((0, false, false, 0, 0, ""),
+            (rec.UEVersion, rec.VersionDetected, rec.LowConfidence, rec.VersionDetectRev, rec.ScanCount, rec.LastScanUtc));
+        Assert.All(new[] { rec.GObjects, rec.GNames, rec.GWorld }, e => Assert.Equal(("", "", 0, 0), (e.Method, e.PatternId, e.PatternsTried, e.PatternsHit)));
+    }
+
+    // [AOBCACHE-CLEAR-ERROR-AS-MISSING]
+    [Fact]
+    public async Task DeleteGame_AFileItCannotRead_IsAnErrorAndNotAMissingEntry()
+    {
+        var svc = CreateService();
+        await svc.RecordScanAsync(MakeState("AAAA0000BBBB1111", "Game1.exe"));
+        using (File.Open(svc.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+            await Assert.ThrowsAnyAsync<IOException>(() => svc.DeleteGameAsync("AAAA0000BBBB1111"));
+        Assert.True(await svc.DeleteGameAsync("AAAA0000BBBB1111"));   // and the service still works
+    }
+
     [Fact]
     public async Task DeleteGame_ReturnsFalseForMissingHash()
     {
