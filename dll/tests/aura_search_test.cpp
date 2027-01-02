@@ -669,6 +669,20 @@ static void Snapshots() {
         const auto set = [&] { return P("SetProperty", "Parts", 0x30, 80, P("StructProperty", "Parts", 0, 4, row)); };
         put("SetFree", set(), [&](uintptr_t a) { Sparse(a, Data(12 * 5), 5, { 3, 4 }); });   // the slots past the cap hold nothing
         put("SetHeld", set(), [&](uintptr_t a) { Sparse(a, Data(12 * 5), 5, { 3 }); });
+        put("SetLate", set(), [&](uintptr_t a) { Sparse(a, Data(12 * 5), 5, { 0, 1, 2 }); });   // all it holds is past the cap
+        const auto grids = [&] { return P("ArrayProperty", "Grids", 0x30, 16, P("StructProperty", "Grids", 0, 16, grid)); };
+        put("GridLate", grids(), [&](uintptr_t a) { const uintptr_t d = Data(16 * 4); Head(d + 48, ints(2), 2, 2); Head(a, d, 4, 4); });
+        const auto map = [&](const char* name, const char* value, uintptr_t super = 0) {
+            put(name, P("MapProperty", "Book", 0x30, 80, P("NameProperty", "Key", 0, 8), P(value, "Value", 0, 8)), [&](uintptr_t a) { Sparse(a, Data(24 * 5), 5, { 0, 1, 2 }); }, super);
+        };
+        map("MapPlain", "DoubleProperty");   // as Plain
+        map("MapLate", "DoubleProperty", Class("Actor", 0x30, {}));
+        map("MapNames", "NameProperty");
+        const uintptr_t tags = Struct("Tags", 16, 8, { P("ArrayProperty", "Words", 0, 16, P("NameProperty", "Words", 0, 8)) });
+        put("TagRows", P("ArrayProperty", "Lists", 0x30, 16, P("StructProperty", "Lists", 0, 16, tags)), [&](uintptr_t a) { Head(a, Data(16 * 5), 5, 5); });
+        const uintptr_t kids = P("StructProperty", "Kids", 0, 16, tags), node = Struct("Node", 16, 8, { P("ArrayProperty", "Kids", 0, 16, kids) });
+        Put(kids + DynOff::FSTRUCTPROP_STRUCT, node);   // holds more of itself, and no number
+        put("Tree", P("ArrayProperty", "Nodes", 0x30, 16, P("StructProperty", "Nodes", 0, 16, node)), [&](uintptr_t a) { Head(a, Data(16 * 5), 5, 5); });
         Capture q; q.from = 20; q.cap = 3;
         return Taken(q);
     });

@@ -226,7 +226,8 @@ public static class PartialResultNotice
     /// </summary>
     public static string DisassemblyBudget()
         => "  ⚠ the disassembler hit its instruction budget — this list is a PREFIX of what "
-         + "the function touches, so a field missing here is \"not seen yet\", not \"not used\".";
+         + "the function touches, so a field missing here is \"not seen\", not \"not used\", "
+         + "and running it again stops at the same place.";
 
     /// <summary>
     /// A refine pass whose INPUT was already truncated. The refine itself completed;

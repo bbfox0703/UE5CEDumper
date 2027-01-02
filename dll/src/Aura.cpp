@@ -3363,10 +3363,11 @@ struct WalkLeafLimits {
     // Structs that are one value to the visitor (a vector scan's Radar::VectorStructNames), by name: each is a leaf of
     // type StructProperty and its own size, and its members are not visited. Null = every struct is gone into.
     const std::vector<std::string>* wholeStructs = nullptr;
-    // A container longer than maxElems loses the rest. `cut` is set when that container is one the visitor took a value
-    // from, which `taken` counts: what an array of names had past its end is nobody's loss. Both or neither.
-    const int64_t* taken = nullptr;
-    bool*          cut   = nullptr;
+    // What a container has past maxElems is lost. `cut` is set when its elements are of a kind that can hold a value
+    // `wants` says yes to (a leaf's type, whether that leaf is the element itself, its depth): an array of names loses
+    // nothing. Asked of the type, not of the elements read, because those may all be free or empty. Both or neither.
+    std::function<bool(const std::string& type, bool isElement, int depth)> wants;
+    bool* cut = nullptr;
 };
 
 static bool IsWholeStruct(const std::vector<std::string>* names, const std::string& name) {
@@ -3433,6 +3434,41 @@ struct WalkTrail {
     Radar::FlagPath              to{ 0 };
     std::vector<Radar::FlagPath> set;
 };
+
+// True when an element of `cfe`, a container of a struct at `depth`, can hold a value `lim.wants` takes, in itself or in
+// the containers the walk would still go into. Level by level, so a struct is seen first where most is left to go into.
+static bool CanHoldWanted(const ContainerCacheEntry& cfe, int depth, const WalkLeafLimits& lim) {
+    std::vector<uintptr_t> level;
+    std::unordered_set<uintptr_t> seen;
+    const auto side = [&](uintptr_t structAddr, const std::string& leafType, int at, std::vector<uintptr_t>& next) {
+        if (!structAddr) return IsScalarLeafType(leafType) && lim.wants(leafType, true, at);
+        if (seen.insert(structAddr).second) next.push_back(structAddr);
+        return false;
+    };
+    const auto element = [&](const ContainerCacheEntry& c, int at, std::vector<uintptr_t>& next) {
+        if (c.kind != ContainerKind::Map) return side(c.elemStruct, c.elemLeafType, at, next);
+        const bool value = side(c.valueStruct, c.valueLeafType, at, next);
+        return side(c.keyStruct, c.keyLeafType, at, next) || value;
+    };
+    int at = depth + 1;
+    if (element(cfe, at, level)) return true;
+    for (; !level.empty(); ++at) {
+        std::vector<uintptr_t> next;
+        for (size_t i = 0; i < level.size(); ++i) {   // grows by the structs its own are made of
+            const uintptr_t structAddr = level[i];
+            for (const FieldInfo& f : Ubel::WalkClassEx(structAddr).Fields) {
+                const HeldValue h = HeldBy(f);
+                if (IsScalarLeafType(*h.type) ? lim.wants(*h.type, false, at)
+                                              : h.structAddr && side(h.structAddr, *h.type, at, level)) return true;
+            }
+            if (at > lim.maxDepth) continue;
+            for (const auto& c : GetClassContainers(structAddr))
+                if (c.stride > 0 && element(c, at + 1, next)) return true;
+        }
+        level.swap(next);
+    }
+    return false;
+}
 
 // Recursive container walk. `pathPrefix` is the dotted+indexed path accumulated
 // so far ("" at the object). Emits container-element leaves (depth >= 1).
@@ -3513,7 +3549,6 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     sides[s].wholeSize = Ubel::WalkClassEx(sides[s].structAddr).PropertiesSize;
 
         const int32_t probe = slots < lim.maxElems ? slots : lim.maxElems;
-        const int64_t takenBefore = lim.taken ? *lim.taken : 0;
         for (int32_t e = 0; e < probe; ++e) {
             if ((e & 0x3F) == 0 && lim.aborted && lim.aborted()) return;
             if (isSparse && !Macht::IsSparseIndexAllocated(sa, e)) continue;
@@ -3594,11 +3629,11 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                 }
             }
         }
-        if (lim.cut && !*lim.cut && *lim.taken > takenBefore) {
+        if (lim.cut && !*lim.cut && slots > probe) {
             // A sparse container's slots past the cap may all be free ones.
             int32_t e = probe;
             while (isSparse && e < slots && !Macht::IsSparseIndexAllocated(sa, e)) ++e;
-            *lim.cut = e < slots;
+            *lim.cut = e < slots && CanHoldWanted(cfe, depth, lim);
         }
     }
 }
@@ -10579,9 +10614,7 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
     // short wall-clock backstop for pathological per-element cost (huge structs /
     // slow reads). 50k is far above any real object yet caps the blow-up to tens
     // of ms; the chunk loop's own cancel poll handles client-gone between objects.
-    int64_t visited = 0, taken = 0;
-    lim.taken = longer ? &taken : nullptr;
-    lim.cut   = longer;
+    int64_t visited = 0;
     lim.maxTotalElems = kDeepWalkMaxTotalElems;
     const auto t0 = std::chrono::steady_clock::now();
     bool outOfTime = false;
@@ -10590,28 +10623,35 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
         return outOfTime || Tot::Requested();
     };
 
+    const auto sizeWanted = [&](const std::string& leafType, bool isElement, int depth) -> size_t {   // 0 = not kept
+        // Skip TOP-LEVEL leaf-containers (a TArray<int> directly on the object,
+        // depth==1) by default: the main capture loop does not track those, and
+        // capturing every object's scalar arrays would balloon the DB.
+        // EXCEPTION: for GAMEPLAY classes (captureTopLevelScalarArrays
+        // — Actor/Pawn/component/PlayerState/... — the value carriers) keep these.
+        // A Pawn's numeric stat-bank TArray<float> (e.g. SupportActionGauge[]) is
+        // exactly a hack target users hunt, and without this capture Snapshot Diff /
+        // SPC / Pivot do not see it (Value Search finds it via the live Array scan).
+        // Struct-array element fields (e.g. SaveSlotList[1].GP, depth 1) ARE always
+        // captured, and nested leaf-containers (Tunes[N], depth >= 2) too.
+        if (isElement && depth < 2 && !captureTopLevelScalarArrays) return 0;
+        // Snapshot tracks only numeric leaves within the configured scope.
+        Radar::DataType ldt;
+        if (!Radar::TryDataTypeFromPropertyTypeName(leafType, ldt)) return 0;
+        if (std::find(members.begin(), members.end(), ldt) == members.end()) return 0;
+        if (!Aura::NumericDataTypeInFamily(ldt, family)) return 0;   // type-family narrowing
+        const size_t sz = Radar::SizeOf(ldt);
+        return sz > 8 ? 0 : sz;
+    };
+    if (longer) {
+        lim.cut   = longer;
+        lim.wants = [&](const std::string& type, bool isElement, int depth) { return sizeWanted(type, isElement, depth) != 0; };
+    }
+
     WalkContainerLeaves(obj, cls, /*pathPrefix*/ "", /*depth*/ 0, lim,
         [&](const ContainerLeaf& lf) {
-            // Skip TOP-LEVEL leaf-containers (a TArray<int> directly on the object,
-            // depth==1) by default: the main capture loop does not track those, and
-            // capturing every object's scalar arrays would balloon the DB.
-            // EXCEPTION: for GAMEPLAY classes (captureTopLevelScalarArrays
-            // — Actor/Pawn/component/PlayerState/... — the value carriers) keep these.
-            // A Pawn's numeric stat-bank TArray<float> (e.g. SupportActionGauge[]) is
-            // exactly a hack target users hunt, and without this capture Snapshot Diff /
-            // SPC / Pivot do not see it (Value Search finds it via the live Array scan).
-            // Struct-array element fields (e.g. SaveSlotList[1].GP, depth 1) ARE always
-            // captured, and nested leaf-containers (Tunes[N], depth >= 2) too.
-            if (lf.leafName.empty() && lf.depth < 2 && !captureTopLevelScalarArrays) return;
-            // Snapshot tracks only numeric leaves within the configured scope.
-            Radar::DataType ldt;
-            if (!Radar::TryDataTypeFromPropertyTypeName(lf.leafType, ldt)) return;
-            bool inScope = false;
-            for (Radar::DataType m : members) if (m == ldt) { inScope = true; break; }
-            if (!inScope) return;
-            if (!Aura::NumericDataTypeInFamily(ldt, family)) return;   // type-family narrowing
-            size_t sz = Radar::SizeOf(ldt);
-            if (sz == 0 || sz > 8) return;
+            const size_t sz = sizeWanted(lf.leafType, lf.leafName.empty(), lf.depth);
+            if (sz == 0) return;
             uint8_t buf[8] = {};
             if (!Macht::ReadBytesSafe(lf.leafAddr, buf, sz)) return;
 
@@ -10653,7 +10693,6 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
             f2.type = lf.leafType;
             f2.hex  = SnapshotBytesToHex(buf, sz);
             out[aPos].elements[ePos].fields.push_back(std::move(f2));
-            ++taken;
         }, &visited);
     return !outOfTime && visited <= lim.maxTotalElems;
 }
@@ -11959,8 +11998,8 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             if (captureNativeC)
                 AppendRawHoleFields(obj, cls, numericScope, so.fields, family);
 
-            // Keep objects with any captured scalar field OR array element.
-            if (so.fields.empty() && so.arrays.empty() && !so.arraysCut) continue;
+            // Keep objects with any captured scalar field OR array element, and those that had some which were not read.
+            if (so.fields.empty() && so.arrays.empty() && !so.arraysCut && !so.arraysCapped) continue;
             tr.objects.push_back(std::move(so));
         }
     });

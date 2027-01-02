@@ -13,7 +13,7 @@ public enum AutoSnapshotRetentionMode
     /// (count-based FIFO eviction via <see cref="Core.ISnapshotStore.EnforceCountAsync"/>).</summary>
     KeepRecent = 0,
 
-    /// <summary>Capture exactly N times this session, then stop (no count eviction —
+    /// <summary>Capture until N usable ones this session, then stop (no count eviction —
     /// all N are kept, still subject to the byte quota).</summary>
     FixedCount,
 }

@@ -151,6 +151,13 @@ public class AddressHelperTests
     [InlineData("UE5Dumper.dll+zz", null)]       // no offset: malformed whatever the module
     [InlineData("0xajsd;jald", null)]
     [InlineData("Game.exe+zz", null)]
+    [InlineData("Game.exe+1A2B3C+10", null)]     // the game's own module, and one offset too many
+    [InlineData("UE5Dumper.dll+1A2B3C+10", null)]
+    [InlineData("[Game.exe+123]+10", null)]
+    [InlineData("[Other.dll]+10", null)]
+    [InlineData("0x[ply_base]+10", null)]
+    [InlineData("0xajsd+10", null)]              // a loaded module's name has its extension
+    [InlineData("7FF6 1234+10", null)]
     [InlineData("12345678901234567+10", null)]   // digits, so an address, and too long for one
     [InlineData("", null)]
     public void A_refusal_names_the_other_module_when_that_is_the_reason(string input, string? module)

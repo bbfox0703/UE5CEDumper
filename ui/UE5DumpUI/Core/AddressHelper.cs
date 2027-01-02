@@ -216,7 +216,8 @@ public static class AddressHelper
         var plus = s.LastIndexOf('+');
         var module = plus > 0 ? s[..plus].Trim().Trim('"') : "";
         var game = gameModules.FirstOrDefault(m => !string.IsNullOrEmpty(m));
-        return game != null && module.Any(char.IsLetter) && !IsAllHex(StripHexPrefix(module))
+        // A loaded module's name has its extension; anything else before the '+' is an expression or a mistyped address.
+        return game != null && module.Contains('.') && module.Any(char.IsLetter) && module.IndexOfAny(['+', '[', ']']) < 0
                && IsAllHex(StripHexPrefix(s[(plus + 1)..].Trim()))
                && !gameModules.Any(m => string.Equals(m, module, StringComparison.OrdinalIgnoreCase))
             ? Res.Format("str.Address.OtherModule", module, game)

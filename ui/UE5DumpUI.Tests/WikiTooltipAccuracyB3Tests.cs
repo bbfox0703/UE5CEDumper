@@ -331,6 +331,7 @@ public class WikiTooltipAccuracyB3Tests
     [Theory]
     // what each says, in the words that carry the fact
     [InlineData("str.Tip.IF.Props", "not decoded to its end")]
+    [InlineData("str.Tip.IF.Props", "cannot be looked into")]
     [InlineData("str.Tip.IF.BatchProps", "not decoded to its end")]
     [InlineData("str.Tip.IF.BatchProps", "stops at the same place")]
     [InlineData("str.Tip.Pointers.ResetAllCache", "version override and invoke timeout")]
@@ -339,7 +340,14 @@ public class WikiTooltipAccuracyB3Tests
     [InlineData("str.Pointers.RegisterGNamesSymbolTip", "Nothing is pushed")]
     [InlineData("str.Pointers.RegisterGNamesSymbolTip", "warns about it")]
     [InlineData("str.Tip.TP.AddActions", "reminder record")]
+    [InlineData("str.Tip.TP.AddActions", "not to click again after a timeout")]
     [InlineData("str.Tip.TP.LibExportLua", "reminder record")]
+    [InlineData("str.Tip.TP.LibExportLua", "not to click again after a timeout")]
+    [InlineData("str.Tip.LiveWalker.ExportOptions", "guessed fields")]
+    [InlineData("str.LiveWalker.AddressHint", "Game.exe+offset")]
+    [InlineData("str.InstanceFinder.AddressHint", "Game.exe+offset")]
+    [InlineData("str.InstanceFinder.ContainerMatches", "the buffer of")]
+    [InlineData("str.Snapshot.ArraysCapped", "elements past its first {1:N0} places")]
     [InlineData("str.Tip.ProxyDeploy.ColSuggested", "same name")]
     [InlineData("str.Tip.ProxyDeploy.SuggestToggle", "same name")]
     [InlineData("str.InstanceFinder.ContainerMatches", "array, map or set")]
@@ -361,6 +369,10 @@ public class WikiTooltipAccuracyB3Tests
         Assert.Contains($"{AutoSnapshotPlanner.MaxUnusableInARow} unusable captures in a row", tip, StringComparison.Ordinal);
         Assert.DoesNotContain("exactly N times", tip, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void No_text_has_a_capital_after_a_semicolon_unless_the_word_is_a_name()
+        => Assert.DoesNotContain(AllStrings(), s => Regex.IsMatch(s.Value, @"; (Nothing|The|A|It|This|Running|When|Only) "));
 
     private static IEnumerable<(string Key, string Value)> AllStrings()
     {

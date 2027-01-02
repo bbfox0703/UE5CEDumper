@@ -7541,7 +7541,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         Book.Key[0] Id=70: Id:IntProperty@0=46000000 Rank:FloatProperty@0=0000803F
         Book.Key[1] Id=71: Id:IntProperty@0=47000000 Rank:FloatProperty@0=0000803F)~~" },
     { "snapshot.longer",
-      R"~~(took 7 of 27, 3 capped
+      R"~~(took 14 of 34, 6 capped
     #20 BP_Same_C Same in  /Same at=<Same>
         Rows[0] Id=1: Id:IntProperty@0=01000000
         Rows[1] Id=2: Id:IntProperty@0=02000000
@@ -7561,7 +7561,10 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     #26 BP_SetHeld_C SetHeld in  /SetHeld at=<SetHeld> capped
         Parts[0] Id=0: Id:IntProperty@0=00000000
         Parts[1] Id=0: Id:IntProperty@0=00000000
-        Parts[2] Id=0: Id:IntProperty@0=00000000)~~" },
+        Parts[2] Id=0: Id:IntProperty@0=00000000
+    #27 BP_SetLate_C SetLate in  /SetLate at=<SetLate> capped
+    #28 BP_GridLate_C GridLate in  /GridLate at=<GridLate> capped
+    #30 BP_MapLate_C MapLate in  /MapLate at=<MapLate> capped)~~" },
     { "snapshot.native",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
