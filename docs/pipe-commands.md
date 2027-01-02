@@ -1340,7 +1340,7 @@ worker threads, so a big `limit` is a long call.
 | `limit` | int | no (default `100`) | Number of slots. Negative is treated as `0`. |
 | `data_type` | string | no (default `"NumericNoByte"`) | Numeric scope: `"NumericNoByte"` or `"NumericAll"`. |
 | `game_only` | bool | no (default `true`) | Skip objects whose class lives in an engine package. |
-| `array_cap` | int | no (default `256`) | Most struct-array elements captured per array. |
+| `array_cap` | int | no (default `256`) | Most elements read of each array, map or set; the longer ones are counted in `arrays_capped`. |
 | `native_c` | bool | no (default `false`) | Also capture guesses for the unreflected bytes of each object as synthetic fields named `"<raw@0xNN>"`. |
 | `auto_skip_noise` | bool | no (default `false`) | Skip pure engine/system classes (UI widgets, textures, sounds, effects, animation instances, `/Script` engine packages). Actor, Pawn, Character and component classes are always kept. |
 | `numeric_family` | string | no (default `"Any"`) | `"Any"`, `"IntegersOnly"` (drop float/double) or `"FloatsOnly"` (drop every integer). Unknown values mean `"Any"`. |
@@ -1356,6 +1356,8 @@ worker threads, so a big `limit` is a long call.
 | `worker_faulted` | bool | `true` when a worker thread faulted: part of this window was not captured even though `scanned` covers it. Treat the whole capture as unusable. |
 | `arrays_cut` | int | How many of this chunk's objects hold more container elements than the capture reads from one object (50,000 elements, or 750 ms). |
 | `objects[].arrays_cut` | bool | Present (`true`) only on such an object: elements past that limit are not in `arrays`. |
+| `arrays_capped` | int | How many of this chunk's objects have a captured array, map or set with more than `array_cap` elements. |
+| `objects[].arrays_capped` | bool | Present (`true`) only on such an object: each of its containers has at most its first `array_cap` elements in `arrays`. |
 | `objects[].index` | int | Object-array slot (stable within the session). |
 | `objects[].addr` | hex string | Object address. |
 | `objects[].name` | string | Object name. |

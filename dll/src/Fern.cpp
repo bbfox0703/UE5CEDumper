@@ -2909,6 +2909,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     item["arrays"] = std::move(arrays);
                 }
                 if (o.arraysCut) item["arrays_cut"] = true;
+                if (o.arraysCapped) item["arrays_capped"] = true;
                 objects.push_back(std::move(item));
             }
 
@@ -2922,6 +2923,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // one flag must not carry several causes. [W1-SNAP-FAULT]
             data["worker_faulted"] = chunk.workerFaulted;
             data["arrays_cut"]   = chunk.arraysCut;   // objects whose containers were not read to the end
+            data["arrays_capped"] = chunk.arraysCapped;   // objects with a captured container longer than array_cap
             data["serialize_ms"] = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - serT0).count();
             data["objects"]      = std::move(objects);

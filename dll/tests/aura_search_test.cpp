@@ -446,11 +446,12 @@ static std::string Taken(const Capture& q = {}) {
     const Aura::SnapshotChunkResult r = Aura::CaptureSnapshotChunk(q.from, q.count, q.gameOnly, q.scope, q.cap, q.native, q.noNoise, q.family);
     std::string s = "took " + N(r.scanned) + " of " + N(r.total);
     if (r.arraysCut) s += ", " + N(r.arraysCut) + " cut";
+    if (r.arraysCapped) s += ", " + N(r.arraysCapped) + " capped";
     const auto field = [](const Aura::SnapshotField& f) { return " " + f.name + ":" + f.type + "@" + N(f.offset) + "=" + f.hex; };
     for (const Aura::SnapshotObject& o : r.objects) {
         Line l;
         l.s = "\n    #" + N(o.index) + " " + o.className + " " + o.name + " in " + o.outerClassName + " " + o.path;
-        l.Ptr("at", o.addr); l.Yes("cut", o.arraysCut);
+        l.Ptr("at", o.addr); l.Yes("cut", o.arraysCut); l.Yes("capped", o.arraysCapped);
         for (const auto& f : o.fields) l.s += "\n       " + field(f);
         for (const auto& a : o.arrays) for (const auto& e : a.elements) {
             l.s += "\n        " + a.field + "[" + N(e.index) + "]" + (e.keyName.empty() ? "" : " " + e.keyName + "=" + e.keyValue) + ":";
@@ -648,6 +649,28 @@ static void Snapshots() {
         std::string s = N(r.arraysCut) + " cut, with no time " + N(late.arraysCut) + " cut of " + N(static_cast<int64_t>(late.objects.empty() ? 0 : late.objects[0].arrays.size())) + " arrays";
         for (const auto& so : r.objects) { size_t n = 0; for (const auto& a : so.arrays) n += a.elements.size(); s += "\n  " + so.className + ": " + N(static_cast<int64_t>(n)) + " in " + N(static_cast<int64_t>(so.arrays.size())) + (so.arraysCut ? ", cut" : ""); }
         return s + "\n  said " + N(static_cast<int64_t>(Said("budget")));
+    });
+    Row("snapshot.longer", F, [&] {   // containers longer than what is kept of one, and those that only look it
+        int32_t at = 20;
+        const auto put = [&](const char* name, uintptr_t prop, const std::function<void(uintptr_t)>& fill, uintptr_t super = 0) {
+            const uintptr_t o = Obj(Class((std::string("BP_") + name + "_C").c_str(), 0x80, { prop }, super), name);
+            fill(o + 0x30);
+            Slot(at++, o, 0);
+        };
+        const auto ints = [](int n) { const uintptr_t d = Data(4 * 8); for (int i = 0; i < n; ++i) Put<int32_t>(d + 4u * static_cast<uintptr_t>(i), i + 1); return d; };
+        const uintptr_t row = Struct("Row", 4, 4, { P("IntProperty", "Id", 0, 4) });
+        const auto rows = [&] { return P("ArrayProperty", "Rows", 0x30, 16, P("StructProperty", "Rows", 0, 4, row)); };
+        put("Same", rows(), [&](uintptr_t a) { Head(a, ints(3), 3, 8); });      // as long as the cap, with room for more
+        put("Longer", rows(), [&](uintptr_t a) { Head(a, ints(4), 4, 4); });
+        put("Names", P("ArrayProperty", "Tags", 0x30, 16, P("NameProperty", "Tags", 0, 8)), [&](uintptr_t a) { Head(a, Data(8 * 8), 8, 8); });
+        put("Plain", P("ArrayProperty", "Nums", 0x30, 16, P("IntProperty", "Nums", 0, 4)), [&](uintptr_t a) { Head(a, ints(4), 4, 4); });   // not a class whose own arrays are kept
+        const uintptr_t grid = Struct("Grid", 16, 8, { P("ArrayProperty", "Cells", 0, 16, P("IntProperty", "Cells", 0, 4)) });
+        put("Nested", P("ArrayProperty", "Grids", 0x30, 16, P("StructProperty", "Grids", 0, 16, grid)), [&](uintptr_t a) { const uintptr_t d = Data(16); Head(d, ints(4), 4, 4); Head(a, d, 1, 1); });
+        const auto set = [&] { return P("SetProperty", "Parts", 0x30, 80, P("StructProperty", "Parts", 0, 4, row)); };
+        put("SetFree", set(), [&](uintptr_t a) { Sparse(a, Data(12 * 5), 5, { 3, 4 }); });   // the slots past the cap hold nothing
+        put("SetHeld", set(), [&](uintptr_t a) { Sparse(a, Data(12 * 5), 5, { 3 }); });
+        Capture q; q.from = 20; q.cap = 3;
+        return Taken(q);
     });
     Row("snapshot.wide-struct", F, [&] {   // 512 numbers of an object's structs
         std::vector<uintptr_t> in, out;

@@ -2114,7 +2114,7 @@ public class DumpServiceTests
         bool sent = true;
         _pipe.SetHandler(_ => new JsonObject
         {
-            ["ok"] = true, ["aborted"] = sent, ["arrays_cut"] = sent ? 3 : 0, ["candidates_dropped"] = sent ? 12L : 0L,
+            ["ok"] = true, ["aborted"] = sent, ["arrays_cut"] = sent ? 3 : 0, ["arrays_capped"] = sent ? 7 : 0, ["candidates_dropped"] = sent ? 12L : 0L,
             ["scan"] = new JsonObject { ["objects_scanned"] = 5, ["objects_total"] = 5, ["cap_hit"] = sent, ["cap"] = 32 },
         });
         var svc = CreateService();
@@ -2126,14 +2126,16 @@ public class DumpServiceTests
             var refs = (await svc.FindReferencesToUObjectAsync("0x100", ct: ct)).Scan!;
             Assert.Equal((said, 32, !said), (refs.CapHit, refs.Cap, refs.IsComplete));
             Assert.Equal(said, (await svc.SearchObjectsAsync("x", ct: ct)).Aborted);
-            Assert.Equal(said ? 3 : 0, (await svc.SnapshotChunkAsync("NumericNoByte", true, 0, 10, ct: ct)).ArraysCut);
+            var chunk = await svc.SnapshotChunkAsync("NumericNoByte", true, 0, 10, ct: ct);
+            Assert.Equal(said ? (3, 7) : (0, 0), (chunk.ArraysCut, chunk.ArraysCapped));
             Assert.Equal(said ? 12 : 0, (await svc.BeginGroupScanAsync(slots, ct: ct)).CandidatesDropped);
             Assert.Equal(said ? 12 : 0, (await svc.RefineGroupScanAsync(1, slots, ct: ct)).CandidatesDropped);
         }
         _pipe.SetHandler(_ => new JsonObject { ["ok"] = true, ["scan"] = new JsonObject() });
         Assert.False((await svc.FindReferencesToUObjectAsync("0x100", ct: ct)).Scan!.CapHit);
         Assert.False((await svc.SearchObjectsAsync("x", ct: ct)).Aborted);
-        Assert.Equal(0, (await svc.SnapshotChunkAsync("NumericNoByte", true, 0, 10, ct: ct)).ArraysCut);
+        var older = await svc.SnapshotChunkAsync("NumericNoByte", true, 0, 10, ct: ct);
+        Assert.Equal((0, 0), (older.ArraysCut, older.ArraysCapped));
         Assert.Equal(0, (await svc.BeginGroupScanAsync(slots, ct: ct)).CandidatesDropped);
     }
 

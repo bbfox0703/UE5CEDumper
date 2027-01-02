@@ -3363,6 +3363,10 @@ struct WalkLeafLimits {
     // Structs that are one value to the visitor (a vector scan's Radar::VectorStructNames), by name: each is a leaf of
     // type StructProperty and its own size, and its members are not visited. Null = every struct is gone into.
     const std::vector<std::string>* wholeStructs = nullptr;
+    // A container longer than maxElems loses the rest. `cut` is set when that container is one the visitor took a value
+    // from, which `taken` counts: what an array of names had past its end is nobody's loss. Both or neither.
+    const int64_t* taken = nullptr;
+    bool*          cut   = nullptr;
 };
 
 static bool IsWholeStruct(const std::vector<std::string>* names, const std::string& name) {
@@ -3509,6 +3513,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     sides[s].wholeSize = Ubel::WalkClassEx(sides[s].structAddr).PropertiesSize;
 
         const int32_t probe = slots < lim.maxElems ? slots : lim.maxElems;
+        const int64_t takenBefore = lim.taken ? *lim.taken : 0;
         for (int32_t e = 0; e < probe; ++e) {
             if ((e & 0x3F) == 0 && lim.aborted && lim.aborted()) return;
             if (isSparse && !Macht::IsSparseIndexAllocated(sa, e)) continue;
@@ -3588,6 +3593,12 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     visit(lf);
                 }
             }
+        }
+        if (lim.cut && !*lim.cut && *lim.taken > takenBefore) {
+            // A sparse container's slots past the cap may all be free ones.
+            int32_t e = probe;
+            while (isSparse && e < slots && !Macht::IsSparseIndexAllocated(sa, e)) ++e;
+            *lim.cut = e < slots;
         }
     }
 }
@@ -10546,7 +10557,8 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
                          Radar::DataType numericScope, int32_t arrayCap,
                          std::vector<Aura::SnapshotArray>& out,
                          Aura::NumericFamily family = Aura::NumericFamily::Any,
-                         bool captureTopLevelScalarArrays = false) {
+                         bool captureTopLevelScalarArrays = false,
+                         bool* longer = nullptr) {
     if (!obj || !cls) return true;
     if (arrayCap <= 0) arrayCap = 256;
 
@@ -10567,7 +10579,9 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
     // short wall-clock backstop for pathological per-element cost (huge structs /
     // slow reads). 50k is far above any real object yet caps the blow-up to tens
     // of ms; the chunk loop's own cancel poll handles client-gone between objects.
-    int64_t visited = 0;
+    int64_t visited = 0, taken = 0;
+    lim.taken = longer ? &taken : nullptr;
+    lim.cut   = longer;
     lim.maxTotalElems = kDeepWalkMaxTotalElems;
     const auto t0 = std::chrono::steady_clock::now();
     bool outOfTime = false;
@@ -10639,6 +10653,7 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
             f2.type = lf.leafType;
             f2.hex  = SnapshotBytesToHex(buf, sz);
             out[aPos].elements[ePos].fields.push_back(std::move(f2));
+            ++taken;
         }, &visited);
     return !outOfTime && visited <= lim.maxTotalElems;
 }
@@ -11936,7 +11951,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             // their TOP-LEVEL numeric scalar arrays (e.g. a Pawn's stat-bank
             // TArray<float>); non-gameplay classes skip those to keep the DB small.
             so.arraysCut = !CaptureStructArrays(obj, cls, numericScope, arrayCap, so.arrays, family,
-                                                /*captureTopLevelScalarArrays*/ IsSnapshotGameplayClass(cls));
+                                                /*captureTopLevelScalarArrays*/ IsSnapshotGameplayClass(cls), &so.arraysCapped);
 
             // Native-C (opt-in): append this object's unmanaged-hole guesses as
             // synthetic "<raw@0xNN>" fields so the snapshot also carries native
@@ -11958,6 +11973,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
     for (auto& tr : scan.perThread)
         for (auto& so : tr.objects) {
             if (so.arraysCut) ++result.arraysCut;
+            if (so.arraysCapped) ++result.arraysCapped;
             result.objects.push_back(std::move(so));
         }
     if (result.arraysCut)

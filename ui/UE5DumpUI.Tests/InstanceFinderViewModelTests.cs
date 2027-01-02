@@ -130,14 +130,6 @@ public class InstanceFinderViewModelTests
     // Whoever bumps the search generation takes over IsSearching.
     // ==================================================================
 
-    /// <summary>
-    /// The stranding. A class search is in flight (IsSearching true). The user runs a
-    /// reverse-address lookup, which bumps <c>_searchGen</c> so the pending response can't
-    /// overwrite the single lookup result — but the lookup owns <c>IsLookingUp</c>, not
-    /// <c>IsSearching</c>. The superseded search's finally skips its own clear ("only the
-    /// latest op owns the flag"), so unless the lookup clears it, the indeterminate
-    /// ProgressBar animates for the rest of the session with nothing in flight.
-    /// </summary>
     /// <summary>[UI-TEXT-3863-2027-01-02] Both address boxes give the reason, not the format that was typed.</summary>
     [Fact]
     public async Task Both_address_boxes_say_which_module_they_cannot_resolve()
@@ -157,6 +149,14 @@ public class InstanceFinderViewModelTests
         Assert.Equal(expected, walker.StatusText);
     }
 
+    /// <summary>
+    /// The stranding. A class search is in flight (IsSearching true). The user runs a
+    /// reverse-address lookup, which bumps <c>_searchGen</c> so the pending response can't
+    /// overwrite the single lookup result — but the lookup owns <c>IsLookingUp</c>, not
+    /// <c>IsSearching</c>. The superseded search's finally skips its own clear ("only the
+    /// latest op owns the flag"), so unless the lookup clears it, the indeterminate
+    /// ProgressBar animates for the rest of the session with nothing in flight.
+    /// </summary>
     [Fact]
     public async Task LookupAddress_releases_the_search_spinner_it_supersedes()
     {

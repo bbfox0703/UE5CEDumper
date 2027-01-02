@@ -810,6 +810,8 @@
     <!-- Snapshot tab (experimental) -->
     <sys:String x:Key="str.Snapshot.Intro">Capture every numeric UPROPERTY of every (scoped) object into a persisted snapshot. Snapshots feed SPC Query and Class Pivot. Enable "Native-C" to also capture unmanaged (non-UPROPERTY) raw values.</sys:String>
     <sys:String x:Key="str.Snapshot.ArraysCut">⚠ {0:N0} object(s) hold more array, map or set elements than a snapshot reads from one object; the elements past that limit are not in it</sys:String>
+    <!-- {0} = objects, {1} = the cap. No warning sign: most games have a few. -->
+    <sys:String x:Key="str.Snapshot.ArraysCapped">{0:N0} object(s) have an array, map or set longer than {1:N0}: only its first {1:N0} elements are in the snapshot</sys:String>
     <sys:String x:Key="str.Snapshot.NativeC">Native-C (raw)</sys:String>
     <sys:String x:Key="str.Tip.Snapshot.NativeC">Opt-in (default off). In addition to reflected UPROPERTY fields, captures each object's UNMANAGED holes (non-UPROPERTY raw bytes) as synthetic "&lt;raw@0xNN&gt;" fields — the bytes are interpreted via the Guess-What heuristic and normalized to a numeric type (pointer/padding guesses are dropped). Lets SPC Query diff and Class Pivot track native values (HP/MP) that reflection can't see. Slower and larger per capture. Raw fields join across snapshots by offset; a guess that flips type between captures (rare for stable values) simply won't join.</sys:String>
     <sys:String x:Key="str.Snapshot.CaptureHeader">Capture snapshot</sys:String>

@@ -3808,11 +3808,12 @@ static void Snapshots() {
         g.all.push_back(cVault); g.all.push_back(vault);
         g.objects.Fill(g.all);
         Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
-        json got[2];
+        json got[2], capped;
         for (int over : { 0, 1 }) {
             Put32(vault, 0x48, 50000 + over); Put32(vault, 0x4C, 50000 + over);
             got[over] = c.Ask("snapshot_chunk", { { "limit", n + 2 }, { "array_cap", 60000 } }, 60000);
         }
+        capped = c.Ask("snapshot_chunk", { { "limit", n + 2 }, { "array_cap", 3 } });
         g.all = was;
         g.objects.Fill(g.all);
         Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
@@ -3821,6 +3822,12 @@ static void Snapshots() {
               && Len(cut["arrays"][0], "elements") == 50000, cut.dump().substr(0, 200) + " cut " + std::to_string(Get(got[1], "/arrays_cut", -1)));
         check("SNAP.10 ...and one that was read whole is not", !Has(all, "arrays_cut") && Get(got[0], "/arrays_cut", -1) == 0 && Len(all["arrays"][0], "elements") == 50000,
               all.dump().substr(0, 200) + " cut " + std::to_string(Get(got[0], "/arrays_cut", -1)));
+        const json first = RowOf(capped["objects"], "name", "Vault");
+        check("SNAP.10a one with an array longer than array_cap is marked, and counted", first.value("arrays_capped", false)
+              && Get(capped, "/arrays_capped", 0) >= 1 && !Has(first, "arrays_cut") && Len(first["arrays"][0], "elements") == 3,
+              first.dump().substr(0, 200) + " capped " + std::to_string(Get(capped, "/arrays_capped", -1)));
+        check("SNAP.10b ...and one that fits is not", !Has(all, "arrays_capped") && Get(got[0], "/arrays_capped", -1) == 0,
+              std::to_string(Get(got[0], "/arrays_capped", -1)));
     }
     {
         // Items: an array of { ItemID name, Count }, and one of plain { X, Y, Z }.

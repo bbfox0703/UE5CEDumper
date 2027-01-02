@@ -168,5 +168,8 @@ public sealed class SnapshotChunkResult
     // budget: the elements past it are in no snapshot. Not a hole in the object list, so the snapshot stays usable.
     // 0 from an older DLL.
     public int ArraysCut { get; set; }
+    /// <summary>How many of this chunk's objects have a captured array, map or set longer than
+    /// <see cref="Constants.SnapshotArrayCap"/>: only its first elements are in the snapshot. 0 from an older DLL.</summary>
+    public int ArraysCapped { get; set; }
     public List<SnapshotCapturedObject> Objects { get; set; } = new();
 }

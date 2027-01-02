@@ -101,7 +101,7 @@ public class SnapshotViewModelTests : IDisposable
         public bool? LastNativeC;
         public bool? LastAutoSkipNoise;
         public string? LastNumericFamily;
-        public int ArraysCutPerChunk;
+        public int ArraysCutPerChunk, ArraysCappedPerChunk;
         public bool WorkerFaults;
 
         public override Task<int> BeginSnapshotAsync(string dataType, CancellationToken ct = default)
@@ -122,7 +122,7 @@ public class SnapshotViewModelTests : IDisposable
             var r = new SnapshotChunkResult
             {
                 Total = 3, WalkMs = 5, SerializeMs = 2,
-                ReadMs = 3, RxLogMs = 1, ParseMs = 7, BuildMs = 4, ArraysCut = ArraysCutPerChunk, WorkerFaulted = WorkerFaults,
+                ReadMs = 3, RxLogMs = 1, ParseMs = 7, BuildMs = 4, ArraysCut = ArraysCutPerChunk, ArraysCapped = ArraysCappedPerChunk, WorkerFaulted = WorkerFaults,
             };
             if (offset == 0)
             {
@@ -458,6 +458,28 @@ public class SnapshotViewModelTests : IDisposable
         var list = await _store.ListSnapshotsAsync(TestContext.Current.CancellationToken);
         Assert.True(list.Count == 1 && list[0].IsUsable, Diag("one usable snapshot", list.Count, vm));
         Assert.Equal(perChunk > 0, vm.StatusText.Contains("2 object(s) hold more array, map or set elements", StringComparison.Ordinal));
+    }
+
+    /// <summary>[UI-TEXT-3863-2027-01-02] And how many had one container longer than it keeps of each.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Capture_SaysHowManyObjectsHadALongerContainerThanItKeeps(int perChunk)
+    {
+        _lastLog = new MockLoggingService();
+        var vm = new SnapshotViewModel(new CaptureStub { ArraysCappedPerChunk = perChunk }, _store, _lastLog)
+        {
+            SelectedScope = "NumericNoByte",
+        };
+        vm.SetEngineState(new EngineState { PeHash = "PEHASH", UEVersion = 504, ModuleBase = "7FF600000000", ProcessCreationTime = "01D9ABCDEF012345" });
+
+        await vm.CaptureCommand.ExecuteAsync(null);
+
+        var list = await _store.ListSnapshotsAsync(TestContext.Current.CancellationToken);
+        Assert.True(list.Count == 1 && list[0].IsUsable, Diag("one usable snapshot", list.Count, vm));
+        Assert.Equal(perChunk > 0, vm.StatusText.Contains(
+            Res.Format("str.Snapshot.ArraysCapped", 2, Constants.SnapshotArrayCap), StringComparison.Ordinal));
+        Assert.DoesNotContain("more array, map or set elements", vm.StatusText, StringComparison.Ordinal);
     }
 
     // [W1-SNAP-FAULT] The first chunk comes back with a DLL scan worker FAULT: part of its window

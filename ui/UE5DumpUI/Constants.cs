@@ -494,6 +494,10 @@ public static class Constants
     // any size. See the "Snapshot capture too slow on huge games" item in docs/todo.md.
     public const int SnapshotChunkSize = 8192;
 
+    /// <summary>The most elements a snapshot keeps of one array, map or set. Sent with each chunk, and named in the note
+    /// that says some were longer.</summary>
+    public const int SnapshotArrayCap = 256;
+
     // Snapshot Diff / SPC / Group / Value snapshot-query row cap. Shared by the
     // model defaults (SpcQuery.MaxRows, SnapshotDiffFilter.MaxRows, group MaxResults,
     // ValueSearchUiOptions.MaxResults) AND the SnapshotStore `x > 0 ? x : N` fallbacks

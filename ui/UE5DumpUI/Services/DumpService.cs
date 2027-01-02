@@ -2862,6 +2862,7 @@ public sealed class DumpService : IDumpService
             ["game_only"] = gameOnly,
             ["offset"] = offset,
             ["limit"] = limit,
+            ["array_cap"] = Constants.SnapshotArrayCap,
             // Auto detect Engine/System noise (source-level skip; default ON). Sent
             // unconditionally so the DLL applies the checkbox's real value (the DLL
             // default is OFF for flag-unaware callers).
@@ -2891,6 +2892,7 @@ public sealed class DumpService : IDumpService
             // = false (the fault then stays invisible).
             WorkerFaulted = res["worker_faulted"]?.GetValue<bool>() ?? false,
             ArraysCut     = res["arrays_cut"]?.GetValue<int>() ?? 0,
+            ArraysCapped  = res["arrays_capped"]?.GetValue<int>() ?? 0,
         };
 
         var buildSw = System.Diagnostics.Stopwatch.StartNew();

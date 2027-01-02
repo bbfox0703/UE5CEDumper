@@ -7455,8 +7455,8 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         Gauge[2]: :FloatProperty@0=00006040
         Ids[0]: :IntProperty@0=07000000
         Ids[2]: :IntProperty@0=09000000
-  at most 2: took 2 of 22
-    #20 BP_Pawn_C It in  /It at=<It>
+  at most 2: took 2 of 22, 1 capped
+    #20 BP_Pawn_C It in  /It at=<It> capped
         Gauge[0]: :FloatProperty@0=0000C03F
         Gauge[1]: :FloatProperty@0=00002040
         Ids[0]: :IntProperty@0=07000000
@@ -7540,6 +7540,28 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         Book.Value[1] Tag=Fuel: Load:FloatProperty@0=00000040
         Book.Key[0] Id=70: Id:IntProperty@0=46000000 Rank:FloatProperty@0=0000803F
         Book.Key[1] Id=71: Id:IntProperty@0=47000000 Rank:FloatProperty@0=0000803F)~~" },
+    { "snapshot.longer",
+      R"~~(took 7 of 27, 3 capped
+    #20 BP_Same_C Same in  /Same at=<Same>
+        Rows[0] Id=1: Id:IntProperty@0=01000000
+        Rows[1] Id=2: Id:IntProperty@0=02000000
+        Rows[2] Id=3: Id:IntProperty@0=03000000
+    #21 BP_Longer_C Longer in  /Longer at=<Longer> capped
+        Rows[0] Id=1: Id:IntProperty@0=01000000
+        Rows[1] Id=2: Id:IntProperty@0=02000000
+        Rows[2] Id=3: Id:IntProperty@0=03000000
+    #24 BP_Nested_C Nested in  /Nested at=<Nested> capped
+        Grids[0].Cells[0]: :IntProperty@0=01000000
+        Grids[0].Cells[1]: :IntProperty@0=02000000
+        Grids[0].Cells[2]: :IntProperty@0=03000000
+    #25 BP_SetFree_C SetFree in  /SetFree at=<SetFree>
+        Parts[0] Id=0: Id:IntProperty@0=00000000
+        Parts[1] Id=0: Id:IntProperty@0=00000000
+        Parts[2] Id=0: Id:IntProperty@0=00000000
+    #26 BP_SetHeld_C SetHeld in  /SetHeld at=<SetHeld> capped
+        Parts[0] Id=0: Id:IntProperty@0=00000000
+        Parts[1] Id=0: Id:IntProperty@0=00000000
+        Parts[2] Id=0: Id:IntProperty@0=00000000)~~" },
     { "snapshot.native",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>

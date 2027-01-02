@@ -916,6 +916,7 @@ public partial class SnapshotViewModel : ViewModelBase
             // range the DLL still reports as scanned.
             bool faultDetected = false;
             int arraysCut = 0;   // the producer's too: objects whose containers were not read to the end
+            int arraysCapped = 0;   // ... and those with a container longer than the snapshot keeps of one
             await using (var session = await store.BeginCaptureSessionAsync(ct))
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
@@ -944,6 +945,7 @@ public partial class SnapshotViewModel : ViewModelBase
                             _capFetchMs += fetchSw.ElapsedMilliseconds;
                             _capWalkMs  += chunk.WalkMs;
                             arraysCut   += chunk.ArraysCut;
+                            arraysCapped += chunk.ArraysCapped;
                             _capSerMs   += chunk.SerializeMs;
                             _capReadMs  += chunk.ReadMs;
                             _capRxLogMs += chunk.RxLogMs;
@@ -1133,9 +1135,11 @@ public partial class SnapshotViewModel : ViewModelBase
             var arraysCutNote = arraysCut > 0 ? " — " + Res.Format("str.Snapshot.ArraysCut", arraysCut) : "";
             if (arraysCut > 0)
                 _log.Warn(Constants.LogCatView, $"Capture: {arraysCut:N0} object(s) hold more container elements than one object's budget");
+            var arraysCappedNote = arraysCapped > 0
+                ? " — " + Res.Format("str.Snapshot.ArraysCapped", arraysCapped, Constants.SnapshotArrayCap) : "";
             outcome = driftDetected || faultDetected ? CaptureOutcome.Unusable
                     : wasCapped || wasDiskLow ? CaptureOutcome.Partial : CaptureOutcome.Success;
-            StatusText = $"Captured {objectCount:N0} objects, {fieldCount:N0} fields{driftNote}{faultNote}{arraysCutNote}{cappedNote}{diskLowNote}{evicted}";
+            StatusText = $"Captured {objectCount:N0} objects, {fieldCount:N0} fields{driftNote}{faultNote}{arraysCutNote}{arraysCappedNote}{cappedNote}{diskLowNote}{evicted}";
             Label = "";
             await RefreshAsync();
         }

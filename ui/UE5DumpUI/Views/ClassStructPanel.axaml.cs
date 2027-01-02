@@ -14,7 +14,9 @@ public partial class ClassStructPanel : UserControl
     private static readonly IReadOnlyDictionary<string, IComparer> FieldsSortComparers =
         new Dictionary<string, IComparer>
         {
-            ["Address"] = DataGridSortComparers.Hex<FieldInfoModel>(r => r.AddressValue),
+            ["Address"]  = DataGridSortComparers.Hex<FieldInfoModel>(r => r.AddressValue),
+            // The column shows TypeText, whose "[12]" would sort before "[2]".
+            ["TypeName"] = DataGridSortComparers.Ordinal<FieldInfoModel>(r => r.TypeName),
         };
 
     public ClassStructPanel()

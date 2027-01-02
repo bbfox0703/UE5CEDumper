@@ -2199,6 +2199,7 @@ struct SnapshotObject {
     std::vector<SnapshotField> fields;
     std::vector<SnapshotArray>  arrays;   // struct-array inner-key capture
     bool        arraysCut = false; // the walk over its containers met its budget: more elements exist than `arrays` holds
+    bool        arraysCapped = false; // one of the containers in `arrays` is longer than arrayCap: only its first ones are there
 };
 
 struct SnapshotChunkResult {
@@ -2212,6 +2213,7 @@ struct SnapshotChunkResult {
     // Published as snapshot_chunk's `worker_faulted`; the UI finalises the snapshot UNUSABLE.
     bool    workerFaulted = false;
     int32_t arraysCut     = 0;   // how many of this chunk's objects have containers that were not read to the end
+    int32_t arraysCapped  = 0;   // ... and how many have a captured container longer than arrayCap
     std::vector<SnapshotObject> objects;  // only objects with >=1 numeric field
 };
 
@@ -2219,7 +2221,8 @@ struct SnapshotChunkResult {
 // scalar UPROPERTY values + struct-array element inner fields (inner-key
 // capture). gameOnly skips engine-package classes. numericScope must be a
 // multi-numeric meta type (NumericNoByte default / NumericAll); a non-meta
-// type captures nothing. arrayCap bounds elements captured per struct array.
+// type captures nothing. arrayCap bounds the elements read of each array, map or set
+// (SnapshotObject::arraysCapped says when one was longer).
 //
 // captureNativeC (opt-in, default off): ALSO append each object's
 // unmanaged-hole guesses (non-UPROPERTY raw bytes interpreted via the Guess-What
