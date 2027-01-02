@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using UE5DumpUI.Core;
 using UE5DumpUI.Models;
+using UE5DumpUI.Services;
 using UE5DumpUI.ViewModels;
 using Xunit;
 
@@ -140,8 +141,11 @@ public class ProxyDeployConcurrencyTests : IDisposable
         {
             await WaitAsync($"undeploy:{game.Name}");
             DuringUndeploy?.Invoke();
+            if (UndeployNote != null) game.StatusDetail = UndeployNote(game);
             return true;
         }
+        /// <summary>What a successful UndeployAsync writes into Details (null = the method leaves Details alone).</summary>
+        public Func<DetectedGame, string?>? UndeployNote;
 
         public Task ApplyProxySuggestionsAsync(IReadOnlyList<DetectedGame> games,
             IReadOnlyDictionary<string, ProxyType> confirmedByExe,
@@ -343,6 +347,45 @@ public class ProxyDeployConcurrencyTests : IDisposable
         Assert.Contains("removed: 1", vm.LastOperationResult ?? "");
         Assert.NotEmpty(svc.Applied);
         Assert.Null(vm.ErrorMessage);
+    }
+
+    // [UI-TEXT-3865-2027-01-02] Remove leaves another program's DLL alone and says so: the grid refresh after the run,
+    // which rewrites every row from disk, must not take the note away.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Undeploy_KeepsTheNoteOnAnotherProgramsDll_ThroughTheRefresh(bool cancelled)
+    {
+        var (vm, svc) = Ready();
+        string left = ProxyDeployService.DescribeLeftForeign(new[] { "dxgi.dll" });
+        svc.Gate.SetResult();
+        svc.ClearDetailsOnRefresh = true;
+        svc.UndeployNote = g => g.Name == "A" ? left : null;
+        svc.RefreshDetail = g => g.Name == "B" ? "Something the disk says." : null;
+        if (cancelled) { svc.ThrowOnCancelledRefresh = true; svc.DuringUndeploy = () => vm.CancelOperationCommand.Execute(null); }
+
+        await Refused(vm.UndeploySelectedCommand.ExecuteAsync(null));
+
+        Assert.Equal(left, vm.Games[0].StatusDetail);
+        Assert.Equal("Something the disk says.", vm.Games[1].StatusDetail);
+        Assert.DoesNotContain(svc.Preserves, p => p.Contains(vm.Games[0].BinariesDir));   // its status is read again
+        Assert.Contains("another program's DLL left: 1 (see Details)", vm.LastOperationResult ?? "");
+    }
+
+    [Fact]
+    public async Task Undeploy_DoesNotRepeatWhatTheRefreshedRowSays()
+    {
+        var (vm, svc) = Ready();
+        svc.Gate.SetResult();
+        svc.ClearDetailsOnRefresh = true;
+        string selected = vm.SelectedProxyType.GetDllName();
+        svc.UndeployNote = g => ProxyDeployService.DescribeLeftForeign(g.Name == "A" ? new[] { selected } : new[] { selected, "x.dll" });
+        svc.RefreshDetail = g => { g.Status = ProxyDeployStatus.OtherProxy; return "Other proxy: ReShade"; };
+
+        await Refused(vm.UndeploySelectedCommand.ExecuteAsync(null));
+
+        Assert.Equal("Other proxy: ReShade", vm.Games[0].StatusDetail);                 // the row names that one file
+        Assert.Contains("x.dll", vm.Games[1].StatusDetail ?? "", StringComparison.Ordinal);
     }
 
     [Fact]

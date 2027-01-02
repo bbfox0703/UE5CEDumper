@@ -612,6 +612,33 @@ public class SnapshotViewModelTests : IDisposable
         Assert.True(vm.CanCapture);
     }
 
+    // [UI-TEXT-3865-2027-01-02] The panel's "Connect to a game" line is about the connection, not about a busy tab.
+    [Fact]
+    public void Connect_line_shows_only_while_not_connected()
+    {
+        var vm = new SnapshotViewModel(new CaptureStub(), _store, new MockLoggingService());
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        Assert.True(vm.IsNotConnected);
+
+        vm.SetEngineState(new EngineState { PeHash = "X" });
+        Assert.False(vm.IsNotConnected);
+        Assert.Contains(nameof(vm.IsNotConnected), raised);
+        vm.IsCapturing = true;
+        Assert.False(vm.CanCapture);
+        Assert.False(vm.IsNotConnected);   // busy, still connected
+        vm.IsCapturing = false;
+
+        raised.Clear();
+        vm.ClearOnDisconnect();
+        Assert.True(vm.IsNotConnected);
+        Assert.False(vm.CanCapture);
+        Assert.False(vm.CanManualCapture);
+        Assert.False(vm.CanToggleAuto);
+        foreach (var p in new[] { nameof(vm.IsNotConnected), nameof(vm.CanCapture), nameof(vm.CanManualCapture), nameof(vm.CanToggleAuto) })
+            Assert.Contains(p, raised);
+    }
+
     [Fact]
     public async Task Capture_DefaultFamily_SendsAny()
     {

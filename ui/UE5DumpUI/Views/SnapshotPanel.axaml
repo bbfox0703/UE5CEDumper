@@ -93,7 +93,7 @@
         <TextBlock Text="{Binding EstimateText}" Foreground="#C586C0" FontSize="12" TextWrapping="Wrap"
                    IsVisible="{Binding EstimateText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
         <TextBlock Text="{StaticResource str.Snapshot.NotConnected}" Foreground="#888" FontSize="11"
-                   IsVisible="{Binding !CanCapture}"/>
+                   IsVisible="{Binding IsNotConnected}"/>
         <TextBlock Text="{Binding StatusText}" Foreground="#4EC9B0" FontSize="12" TextWrapping="Wrap"
                    IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
         <TextBlock Text="{Binding ErrorMessage}" Foreground="#F44747" FontSize="12" TextWrapping="Wrap"

@@ -83,12 +83,18 @@ public sealed partial class PeProfileEntry : CommunityToolkit.Mvvm.ComponentMode
     /// <summary>Event handler / delegate signature — a reaction the engine dispatches
     /// (On*/callbacks), NOT an imperative function you'd invoke to drive the flow.</summary>
     public bool IsEventLike =>
-        (FunctionFlags & (FUNC_Event | FUNC_MulticastDelegate | FUNC_Delegate)) != 0;
+        (FunctionFlags & (FUNC_MulticastDelegate | FUNC_Delegate)) != 0 || IsEvent;
+
+    /// <summary>[UI-TEXT-3865-2027-01-02] One test for the badge and the filter. BlueprintEvent alone does not decide
+    /// it: a Blueprint's own function carries it beside BlueprintCallable and can be called, while a handler the
+    /// engine calls (a component-bound or an input event) has no BlueprintCallable.</summary>
+    private bool IsEvent => (FunctionFlags & FUNC_Event) != 0
+        || (FunctionFlags & (FUNC_BlueprintEvent | FUNC_BlueprintCallable)) == FUNC_BlueprintEvent;
 
     /// <summary>Short kind badge: "Deleg" / "Event" / "Call" / "native" / "".</summary>
     public string TypeLabel =>
         (FunctionFlags & (FUNC_MulticastDelegate | FUNC_Delegate)) != 0 ? "Deleg"
-        : (FunctionFlags & (FUNC_Event | FUNC_BlueprintEvent)) != 0     ? "Event"
+        : IsEvent                                                      ? "Event"
         : (FunctionFlags & FUNC_BlueprintCallable) != 0                 ? "Call"
         : (FunctionFlags & FUNC_Native) != 0                           ? "native"
         : "";

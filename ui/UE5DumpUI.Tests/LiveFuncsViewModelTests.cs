@@ -424,6 +424,12 @@ public class LiveFuncsViewModelTests
     [InlineData(0x0001_0000u, true,  "Deleg")]   // multicast delegate (OnHit etc.)
     [InlineData(0x0400_0000u, false, "Call")]    // imperative BlueprintCallable — the kind we want
     [InlineData(0x0000_0400u, false, "native")]
+    // [UI-TEXT-3865-2027-01-02] FUNC_BlueprintEvent=0x08000000. With BlueprintCallable it is a function of a Blueprint
+    // that can be called; without it, a handler the engine calls (a component-bound or an input event).
+    [InlineData(0x0C00_0000u, false, "Call")]
+    [InlineData(0x0800_0000u, true,  "Event")]
+    [InlineData(0x0C00_0800u, true,  "Event")]
+    [InlineData(0x0810_0000u, true,  "Deleg")]
     public void PeProfileEntry_TypeAndEventLike_FromFlags(uint flags, bool eventLike, string label)
     {
         var e = new PeProfileEntry { FunctionFlags = flags };

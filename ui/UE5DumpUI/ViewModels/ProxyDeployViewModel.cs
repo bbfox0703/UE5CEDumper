@@ -1671,6 +1671,9 @@ public partial class ProxyDeployViewModel : ViewModelBase
         ClearError();
         int ok = 0, fail = 0;
         var failedDirs = NewBinariesDirSet();
+        // [UI-TEXT-3865-2027-01-02] What a successful Remove left alone: the refresh rewrites those rows from disk, and a
+        // row with none of our proxies says nothing about another program's DLL under a type that is not selected.
+        var leftNotes = new List<(DetectedGame Game, string Note)>();
 
         try
         {
@@ -1681,8 +1684,13 @@ public partial class ProxyDeployViewModel : ViewModelBase
 
                 // Type-agnostic: removes every proxy flavour of ours in the folder, not
                 // just SelectedProxyType (that radio governs deploying).
+                game.StatusDetail = null;   // so that what is there afterwards is this Remove's
                 bool success = await _deploy.UndeployAsync(game, ct);
-                if (success) ok++;
+                if (success)
+                {
+                    ok++;
+                    if (!string.IsNullOrEmpty(game.StatusDetail)) leftNotes.Add((game, game.StatusDetail!));
+                }
                 else { fail++; failedDirs.Add(game.BinariesDir); }
             }
 
@@ -1692,14 +1700,31 @@ public partial class ProxyDeployViewModel : ViewModelBase
             // erase the very reason the removal did not happen.
             await _deploy.RefreshDeployStatusAsync(Games, SourceDllPath, SelectedProxyType, failedDirs, ct);
 
-            SetOperationResult($"Removed: {ok} success, {fail} failed", fail);
+            WriteLeftNotes();
+
+            SetOperationResult($"Removed: {ok} success, {fail} failed{LeftTally()}", fail);
         }
         catch (OperationCanceledException)
         {
             // [A3-DEPLOY-CANCEL] See DeploySelectedAsync: report the partial tally and refresh
             // without the cancelled token, instead of crashing the app on the user's own Cancel.
             await RefreshAfterCancelAsync(failedDirs);
-            SetOperationResult($"Remove cancelled — removed: {ok}, failed: {fail}", fail);
+            WriteLeftNotes();
+            SetOperationResult($"Remove cancelled — removed: {ok}, failed: {fail}{LeftTally()}", fail);
+        }
+
+        string LeftTally() => leftNotes.Count > 0 ? $", another program's DLL left: {leftNotes.Count} (see Details)" : "";
+
+        void WriteLeftNotes()
+        {
+            string selectedOnly = ProxyDeployService.DescribeLeftForeign(new[] { SelectedProxyType.GetDllName() });
+            foreach (var (g, note) in leftNotes)
+            {
+                if (string.IsNullOrEmpty(g.StatusDetail)) g.StatusDetail = note;
+                // The refreshed row names the selected type's file itself.
+                else if (g.Status != ProxyDeployStatus.OtherProxy || note != selectedOnly)
+                    g.StatusDetail = JoinDetail(g.StatusDetail!, note);
+            }
         }
     }
 

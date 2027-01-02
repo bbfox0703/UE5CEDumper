@@ -1341,6 +1341,10 @@ public sealed class ProxyDeployService : IProxyDeployService
         return new UndeployPlan(toDelete, foreign);
     }
 
+    /// <summary>The Details note of a Remove that left another program's DLL where it was.</summary>
+    internal static string DescribeLeftForeign(IReadOnlyList<string> names) =>
+        $"Left another program's {string.Join(", ", names)}";
+
     /// <summary>
     /// Turn the outcome of an undeploy sweep into a status / message / success
     /// triple. Pure, and the single place the precedence rules live:
@@ -1369,12 +1373,11 @@ public sealed class ProxyDeployService : IProxyDeployService
         // is left behind"), and a success would let the view model's refresh wipe this very note.
         if (cannotRead != null)
             return (ProxyDeployStatus.Unreadable,
-                    foreignSkipped.Count > 0 ? With($"Left another program's {string.Join(", ", foreignSkipped)}")
+                    foreignSkipped.Count > 0 ? With(DescribeLeftForeign(foreignSkipped))
                                              : cannotRead, false);
 
         if (foreignSkipped.Count > 0)
-            return (ProxyDeployStatus.NotDeployed,
-                    $"Left another program's {string.Join(", ", foreignSkipped)}", true);
+            return (ProxyDeployStatus.NotDeployed, DescribeLeftForeign(foreignSkipped), true);
 
         // removed >= 0 with nothing foreign: a clean folder is just as much a
         // success as one we emptied.

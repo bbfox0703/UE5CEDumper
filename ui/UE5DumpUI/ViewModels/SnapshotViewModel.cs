@@ -27,6 +27,9 @@ public partial class SnapshotViewModel : ViewModelBase
     private readonly IExperimentalGate? _gate;
     private readonly IPlatformService? _platform;
     private EngineState? _engineState;
+    /// <summary>Apart from <see cref="_engineState"/>, which a disconnect keeps: the list refresh compares its game
+    /// with the one the list was read for, and a null there would drop the Diff and Group picks.</summary>
+    private bool _isConnected;
     // Live game session id (PeHash-CreationTime; the process creation time is
     // unique per launch even on no-ASLR games). Diff rows' ObjAddr is the New
     // snapshot's session-local address, so the per-row Live/Addr/GWorld actions
@@ -147,7 +150,7 @@ public partial class SnapshotViewModel : ViewModelBase
 
     /// <summary>The Start/Stop toggle is enabled when connected (to start) or when
     /// already running (to stop).</summary>
-    public bool CanToggleAuto => AutoSnapshotEnabled || _engineState != null;
+    public bool CanToggleAuto => AutoSnapshotEnabled || _isConnected;
 
     // ── NumericUpDown façades ────────────────────────────────────────────────
     // [SNAPINTERVAL-2026-08-20] NumericUpDown.Value is decimal?, and an emptied box drives it
@@ -517,9 +520,13 @@ public partial class SnapshotViewModel : ViewModelBase
 
     public ObservableCollection<SnapshotMeta> Snapshots { get; } = new();
 
-    /// <summary>True once connected (engine state available) and not mid-capture,
+    /// <summary>True while connected and not mid-capture,
     /// mid-diff, or mid-estimate. Also gates the auto loop's own capture attempts.</summary>
-    public bool CanCapture => _engineState != null && !IsCapturing && !IsDiffing && !IsEstimating;
+    public bool CanCapture => _isConnected && _engineState != null && !IsCapturing && !IsDiffing && !IsEstimating;
+
+    /// <summary>[UI-TEXT-3865-2027-01-02] Shows the "Connect to a game" line. Not the inverse of
+    /// <see cref="CanCapture"/>, which a running capture, diff or estimate turns off too.</summary>
+    public bool IsNotConnected => !_isConnected;
 
     /// <summary>Gates the MANUAL Capture / Estimate buttons: capturable and the auto
     /// loop isn't running (which owns capturing while enabled).</summary>
@@ -601,14 +608,13 @@ public partial class SnapshotViewModel : ViewModelBase
         // the DB just re-scoped to this game; the user re-arms explicitly.
         StopAutoSnapshot();
         _engineState = state;
+        _isConnected = true;
         _currentSessionId = state.GameSessionId;   // PeHash-CreationTime; matches capture-time GameSessionId
         RaiseDiffRowActionGates();
         // Scope the store to this game's DB, then load its saved snapshots.
         _store.SetActiveGame(state.PeHash);
         LoadDenylistFromStore();
-        OnPropertyChanged(nameof(CanCapture));
-        OnPropertyChanged(nameof(CanManualCapture));
-        OnPropertyChanged(nameof(CanToggleAuto));
+        RaiseConnectionGates();
         // Kept (rather than discarded into `_`) only so the VM tests can await THIS
         // refresh instead of starting a second one that races it — see PendingRefresh.
         PendingRefresh = RefreshAsync();
@@ -634,8 +640,18 @@ public partial class SnapshotViewModel : ViewModelBase
     public void ClearOnDisconnect()
     {
         StopAutoSnapshot();
+        _isConnected = false;
         _currentSessionId = "";
         RaiseDiffRowActionGates();
+        RaiseConnectionGates();
+    }
+
+    private void RaiseConnectionGates()
+    {
+        OnPropertyChanged(nameof(CanCapture));
+        OnPropertyChanged(nameof(CanManualCapture));
+        OnPropertyChanged(nameof(CanToggleAuto));
+        OnPropertyChanged(nameof(IsNotConnected));
     }
 
     private void LoadDenylistFromStore()
@@ -1330,7 +1346,7 @@ public partial class SnapshotViewModel : ViewModelBase
     private void StartAutoSnapshot()
     {
         if (_autoCts != null) return;             // already running
-        if (_engineState == null)
+        if (!_isConnected)
         {
             AutoStatusText = "Connect to a game before starting auto snapshot.";
             AutoSnapshotEnabled = false;
