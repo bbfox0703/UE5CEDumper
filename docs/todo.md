@@ -67,11 +67,12 @@ user needs to know. All 17 are fixed, with tests that take the expected words fr
 | 16 | Auto-snapshot Retention tooltip | FixedCount is not "exactly N times": an unusable capture is not counted, and three in a row stop it. |
 | 17 | Snapshot | Only the first 256 elements of an array, map or set are kept, and nothing says when one was longer. |
 
-## 🐞 Every text of the UI against the program, build 3865 — 46 that say something else `[UI-TEXT-3865-2027-01-02]` — ⬜ open
+## 🐞 Every text of the UI against the program, build 3865 — 46 that say something else `[UI-TEXT-3865-2027-01-02]` — ✅ DONE, build 3867
 
 The 1,073 texts of 28 characters and more in `en.axaml` were split into five parts. Each part had one reader, who looked
 for the code that decides what the text says, and one checker, who tried to refute each finding. 792 texts make a claim
-that code can settle; 46 findings came out and none was refuted. Three are faults of the program, not of the text
+that code can settle; 46 findings came out and none was refuted. One more, the Console's **AA(B)** tooltip with the fault of
+row 36, turned up during the fixes. All are fixed, each with a test. Three are faults of the program, not of the text
 (C1, D0, E2 of the run: rows marked **program**).
 
 | # | Text | What is wrong |

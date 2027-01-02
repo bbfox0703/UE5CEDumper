@@ -29,6 +29,40 @@ builds ≤696 in
 
 -----
 
+## 2027-01-02 (build 3867) — Every text of the UI read against the program
+
+The 1,073 texts of 28 characters and more were each read against the code that decides them: 46 said something else
+`[UI-TEXT-3865-2027-01-02]`, and one more turned up during the fixes. Three were faults of the program:
+
+- **Live Funcs** tagged a Blueprint function that can be called as **Event**, and **Hide events/delegates** left it in the
+  list. It reads **Call** now. A handler that the engine calls (a component's or an input event) had the tag and was not
+  hidden; it is hidden now.
+- **Snapshot**: "Connect to a game to capture snapshots" showed during every capture, and did not show after a disconnect,
+  where the Capture button stayed enabled.
+- **Proxy Deploy, Undeploy**: the note that another program's DLL was left in the folder was wiped by the refresh right
+  after it. It stays in Details, and the result line counts it.
+
+The texts that changed what a user would do:
+
+- **Fly** has no turn keys, and looking up or down does not climb. **Teleport forward** with **Horizontal only** off follows
+  the character, not the view.
+- **See-through**: hidden objects come back when you return to the game within 5 minutes; after that it must be turned on
+  and off again.
+- **A wrongly detected engine version**: after the override the game must be restarted; connecting again is not enough.
+- **Properties, Max**: the search ends at that many rows, so later classes are not looked at.
+- **Value Search**: a container inside another container, and every container in Group mode, is read for its first 256
+  elements only.
+- **Instances, Copy CE XML** is not a pointer chain: it starts at the object's current address. **Locate** opens the object
+  itself.
+- **Generate CT** (Interesting Props): the freeze helper and the value are two steps, and both are needed.
+- **Force cursor** also switches the game's input mode, and does not put it back.
+
+No search or scan gives another result than before.
+
+Checked on DRAGON QUEST XI S (UE 4.18), build 3865: a snapshot of 32,018 objects names 23 that have elements past the first
+256 places, in the status line and in the pipe's count. Its five Blueprint object properties that show no class have none:
+the class slot is null in the game `[STRUCTPROBE-ANY-NAME]`.
+
 ## 2027-01-02 (build 3865) — Texts that did not match what the program does
 
 Found while writing the Wiki for build 3863, 17 places, and 7 more in the review of their fixes
