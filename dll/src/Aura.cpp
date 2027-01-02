@@ -7295,6 +7295,173 @@ static bool IsPropertyMetadata(const uint8_t* buf, int32_t num, int32_t p) {
     return next != buf[p - 1] && memcmp(buf + p, buf + p + 9, 8) == 0;
 }
 
+// The functions a class answers to, by name, as UClass::FindFunctionByName finds them: its own and those it derives, the
+// most derived of a name, and then those of the interfaces they implement. Read at the first question. The interfaces
+// are left out until Ubel::ClassInterfacesMeasured() has been asked: that can walk GObjects, which a scan's worker must not.
+class OwnFunctions {
+public:
+    explicit OwnFunctions(uintptr_t cls) : cls_(cls) {}
+    uintptr_t Find(const std::string& name) {
+        if (cls_) {
+            const std::vector<uintptr_t> chain = AddChain(cls_);
+            cls_ = 0;
+            if (DynOff::UCLASS_INTERFACES.load(std::memory_order_acquire) > 0)
+                for (uintptr_t c : chain)
+                    for (const Ubel::ImplementedInterface& i : Ubel::ClassInterfaces(c)) AddChain(i.cls);
+        }
+        const auto it = byName_.find(Key(name));
+        return it == byName_.end() ? 0 : it->second;
+    }
+
+private:
+    std::vector<uintptr_t> AddChain(uintptr_t cls) {
+        constexpr size_t kMaxSupers = 64;
+        std::vector<uintptr_t> chain;
+        while (cls && chain.size() < kMaxSupers) {
+            chain.push_back(cls);
+            for (auto& [name, func] : Ubel::DeclaredFunctions(cls)) byName_.emplace(Key(std::move(name)), func);
+            uintptr_t super = 0;
+            Macht::ReadSafe(cls + DynOff::USTRUCT_SUPER, super);
+            cls = super == cls ? 0 : super;
+        }
+        return chain;
+    }
+    static std::string Key(std::string name) {   // a name's case is not part of it
+        for (char& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        return name;
+    }
+    uintptr_t cls_;
+    std::unordered_map<std::string, uintptr_t> byName_;
+};
+
+// Does the function a field is handed to assign it? One per thread: it remembers every function it has looked into.
+//
+// A native function's parameters say. A Blueprint function's do not: each of its array inputs is a reference that is not
+// constant, whether or not it is changed. Its statements say: it assigns the parameter, or hands it on to one that does.
+// What cannot be found out is no write: a call by name on an object of no known class, a Blueprint interface's function,
+// a body that does not decode. A call by name is taken for the function its object's declared class has; an override of it
+// in a class below can do something else.
+class AssignedArguments {
+public:
+    // `self` is the class the script's function is declared in.
+    bool Writes(const Phrase::Script& script, const Phrase::PropertyUse& use, uintptr_t self) {
+        if (use.write) return true;
+        return use.call >= 0 && Assigns({ Callee(script, use, self), use.arg });
+    }
+
+private:
+    struct Argument {
+        uintptr_t func = 0;
+        int32_t   index = 0;
+        bool operator<(const Argument& o) const { return func != o.func ? func < o.func : index < o.index; }
+    };
+    struct Parameter {
+        bool                  assigned = false;
+        std::vector<Argument> handedTo;
+    };
+
+    // Functions can call each other in a ring, so this follows where the argument goes and asks each place once.
+    bool Assigns(const Argument& first) {
+        constexpr size_t kMaxPlaces = 256;   // far more than any chain of calls hands one value through
+        std::set<Argument> seen{ first };
+        std::vector<Argument> open{ first };
+        while (!open.empty() && !Tot::Requested()) {
+            const Argument at = open.back();
+            open.pop_back();
+            const std::vector<Parameter>& params = Parameters(at.func);
+            if (at.index < 0 || static_cast<size_t>(at.index) >= params.size()) continue;   // a variadic function's extra one
+            const Parameter& p = params[at.index];
+            if (p.assigned) return true;
+            for (const Argument& next : p.handedTo)
+                if (seen.size() < kMaxPlaces && seen.insert(next).second) open.push_back(next);
+        }
+        return false;
+    }
+
+    const std::vector<Parameter>& Parameters(uintptr_t func) {
+        const auto [it, isNew] = functions_.try_emplace(func);
+        std::vector<Ubel::FunctionArg> args;
+        if (!isNew || !LooksLikeHeapPtr(func) || !Ubel::ReadArguments(func, args)) return it->second;
+        std::vector<Parameter>& params = it->second;
+        params.resize(args.size());
+        const uintptr_t owner = Ubel::GetOuter(func);
+        if (Ubel::IsNativeClass(owner)) {
+            const std::string name = Ubel::GetName(func), cls = Ubel::GetName(owner);
+            const bool drawsFromStream = name != Grimoire::RANDOM_STREAM_READER || cls != Grimoire::RANDOM_STREAM_READER_CLASS;
+            for (size_t i = 0; i < args.size(); ++i)
+                params[i].assigned = args[i].IsOut()
+                    && (!args[i].IsConst() || (drawsFromStream && Ubel::IsRandomStream(args[i].prop)));
+            for (const auto& w : Grimoire::CONST_ARGUMENT_WRITERS)
+                if (w.function == name && w.ownerClass == cls && static_cast<size_t>(w.argument) < params.size())
+                    params[w.argument].assigned = true;
+            return params;
+        }
+        bool any = false;
+        for (size_t i = 0; i < args.size(); ++i) {
+            params[i].assigned = args[i].IsOut() && !args[i].IsReference() && !args[i].IsConst();   // a result
+            any |= args[i].IsReference();
+        }
+        std::vector<uint8_t> bytes;
+        if (!any || ReadScript(func, bytes) != ScriptRead::Read) return params;
+        const Phrase::Script script = Phrase::Decode(std::move(bytes), Phrase::Format::For(g_cachedUEVersion));
+        if (!script.Sound()) return params;
+        for (const Phrase::PropertyUse& u : Phrase::PropertyUses(script))
+            for (size_t i = 0; i < args.size(); ++i) {
+                if (args[i].prop != u.prop || !args[i].IsReference()) continue;
+                if (u.write) params[i].assigned = true;
+                else if (u.call >= 0) params[i].handedTo.push_back({ Callee(script, u, owner), u.arg });
+            }
+        return params;
+    }
+
+    uintptr_t Callee(const Phrase::Script& s, const Phrase::PropertyUse& use, uintptr_t self) {
+        const Phrase::Node& call = s.nodes[use.call];
+        if (call.op != Phrase::OpVirtualFunction && call.op != Phrase::OpLocalVirtualFunction)
+            return static_cast<uintptr_t>(call.ptr);
+        const uintptr_t cls = use.on < 0 ? self : ClassOf(s, use.on, self);
+        return cls ? classes_.try_emplace(cls, cls).first->second.Find(ScriptNameText(s.bytes.data() + call.data)) : 0;
+    }
+
+    // The class an object expression is declared to be of: where the compiler looked the called name up.
+    static uintptr_t ClassOf(const Phrase::Script& s, int32_t index, uintptr_t self) {
+        const Phrase::Node& n = s.nodes[index];
+        uintptr_t cls = 0;
+        switch (n.op) {
+        case Phrase::OpSelf: return self;
+        case Phrase::OpObjectConst:
+            return LooksLikeHeapPtr(static_cast<uintptr_t>(n.ptr))
+                && Macht::ReadSafe(static_cast<uintptr_t>(n.ptr) + Grimoire::OFF_UOBJECT_CLASS, cls) ? cls : 0;
+        case Phrase::OpDynamicCast: case Phrase::OpObjToInterfaceCast: case Phrase::OpCrossInterfaceCast:
+        case Phrase::OpInterfaceToObjCast:
+            return static_cast<uintptr_t>(n.ptr);
+        case Phrase::OpInterfaceContext: return n.first >= 0 ? ClassOf(s, n.first, self) : 0;
+        default: return Ubel::DeclaredClassOf(PlaceOf(s, index));
+        }
+    }
+
+    // The property that describes the value at a place: a variable, a struct's member, an array's element.
+    static uintptr_t PlaceOf(const Phrase::Script& s, int32_t index) {
+        const Phrase::Node& n = s.nodes[index];
+        uintptr_t prop = 0;
+        switch (n.op) {
+        case Phrase::OpLocalVariable: case Phrase::OpInstanceVariable: case Phrase::OpDefaultVariable:
+        case Phrase::OpLocalOutVariable: case Phrase::OpClassSparseDataVariable: case Phrase::OpStructMemberContext:
+            prop = static_cast<uintptr_t>(n.ptr);
+            break;
+        case Phrase::OpContext: case Phrase::OpContextFailSilent: case Phrase::OpClassContext:
+            return n.first >= 0 && s.nodes[n.first].next >= 0 ? PlaceOf(s, s.nodes[n.first].next) : 0;
+        case Phrase::OpArrayGetByRef:
+            prop = n.first >= 0 ? Ubel::ElementPropertyOf(PlaceOf(s, n.first)) : 0;
+            break;
+        default: break;
+        }
+        return LooksLikeHeapPtr(prop) ? prop : 0;
+    }
+
+    std::unordered_map<uintptr_t, std::vector<Parameter>> functions_;   // a function's parameters, without its return value
+    std::unordered_map<uintptr_t, OwnFunctions>           classes_;
+};
+
 // --- FindPropertyXrefs: Kismet bytecode static cross-reference (Path 1) ---
 //
 // Walk GObjects; for every UFunction, read UStruct::Script and byte-scan the
@@ -7328,12 +7495,14 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
         int32_t funcsWithScript = 0;
     };
 
+    Ubel::ClassInterfacesMeasured();   // for OwnFunctions on the workers
     auto scan = ParallelGObjectsScan<ThreadResult>(count,
         [&](ThreadResult& tr, int32_t beginIdx, int32_t endIdx,
             std::atomic<bool>& deadlineHit) {
 
         std::vector<uint8_t> buf;    // reused across functions (keeps capacity)
         std::vector<int32_t> offs;   // match byte offsets within this Script
+        AssignedArguments assigned;
 
         for (int32_t i = beginIdx;
              i < endIdx && static_cast<int>(tr.xrefs.size()) < maxResults; ++i) {
@@ -7403,7 +7572,7 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
                     if (u.prop != propAddr) continue;
                     if (offs.empty()) precByte = u.op;
                     offs.push_back(u.at);
-                    if (u.write) writeCount++;
+                    if (assigned.Writes(script, u, owner)) writeCount++;
                 }
                 if (offs.empty()) offs.push_back(named->at);   // named, and not accessed: a call's result goes there
             }
@@ -7956,8 +8125,14 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
     const Phrase::Script script = Phrase::Decode(buf, Phrase::Format::For(g_cachedUEVersion));
     out.decoded = script.Sound();
     if (out.decoded) {
+        AssignedArguments assigned;
+        const uintptr_t owner = Ubel::GetOuter(funcAddr);
+        // Where a property keeps its class is an estimate until a class has been walked (see FindFunctionsByClassParam),
+        // and a function's address can be known without that.
+        if (owner) Ubel::WalkClassEx(owner);
+        Ubel::ClassInterfacesMeasured();
         for (const Phrase::PropertyUse& u : Phrase::PropertyUses(script))
-            add(static_cast<uintptr_t>(u.prop), u.op, u.write);
+            add(static_cast<uintptr_t>(u.prop), u.op, assigned.Writes(script, u, owner));
     } else {
         // Not understood to its end: look for the value-access opcodes byte by byte instead. Whether one writes is
         // then known for the plain forms only (IsWriteContext).
@@ -7992,32 +8167,6 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
 }
 
 // --- WalkFunctionScript: a Blueprint function as a list of statements ---
-
-// The functions of a class and of those it derives from, by name; the most derived of a name. Read at the first question.
-class OwnFunctions {
-public:
-    explicit OwnFunctions(uintptr_t cls) : cls_(cls) {}
-    uintptr_t Find(const std::string& name) {
-        constexpr int kMaxSupers = 64;
-        for (int depth = 0; cls_ && depth < kMaxSupers; ++depth) {
-            for (const FunctionInfo& f : Ubel::WalkFunctions(cls_)) byName_.emplace(Key(f.name), f.address);
-            uintptr_t super = 0;
-            Macht::ReadSafe(cls_ + DynOff::USTRUCT_SUPER, super);
-            cls_ = super == cls_ ? 0 : super;
-        }
-        cls_ = 0;
-        const auto it = byName_.find(Key(name));
-        return it == byName_.end() ? 0 : it->second;
-    }
-
-private:
-    static std::string Key(std::string name) {   // a name's case is not part of it
-        for (char& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        return name;
-    }
-    uintptr_t cls_;
-    std::unordered_map<std::string, uintptr_t> byName_;
-};
 
 // What the bytecode points at, by name. One per listing: a name is looked up once.
 class ScriptNames : public Phrase::Names {
@@ -8124,6 +8273,7 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
 
     constexpr size_t kMaxText = 8u << 20;   // of one reply
     size_t text = 0;
+    Ubel::ClassInterfacesMeasured();
     ScriptNames names(Ubel::GetOuter(funcAddr));
     Phrase::Folding folding;
     if (inlineTemps) {

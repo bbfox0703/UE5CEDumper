@@ -111,8 +111,9 @@ public sealed class FunctionPropRefsResult
     /// </summary>
     public bool BudgetHit { get; init; }
 
-    /// <summary>Path 1: the bytecode was decoded to its end, so reads and writes are exact. False for a script the DLL
-    /// could only search, where a write through another object, a struct or an array may count as a read, and for every
+    /// <summary>Path 1: the bytecode was decoded to its end, so reads and writes are exact, except that a
+    /// field passed to a function the DLL cannot look into counts as a read. False for a script the DLL
+    /// could only search, where a write through another object, a struct or an array, or by a called function, may count as a read, and for every
     /// reply from a DLL that does not say.</summary>
     public bool Decoded { get; init; }
 

@@ -484,24 +484,44 @@ bool AssignsFirst(uint8_t op) {
     }
 }
 
-void CollectUses(const Script& s, int32_t index, bool write, std::vector<PropertyUse>& out) {
+// Does this opcode call a function that can assign its arguments?
+bool IsCall(uint8_t op) {
+    return op == OpFinalFunction || op == OpLocalFinalFunction || op == OpCallMath || op == OpVirtualFunction
+        || op == OpLocalVirtualFunction;
+}
+
+// A select's children: what is compared, a value and a result for each case, and the result when none is equal.
+bool IsSwitchResult(const Node& select, int32_t child) {
+    return child > 0 && (child % 2 == 0 || child == 2 * select.num + 1);
+}
+
+// What becomes of the place an expression names: assigned here, or handed to a call.
+struct Fate {
+    bool    write = false;
+    int32_t call  = -1;
+    int32_t on    = -1;
+    int32_t arg   = -1;
+};
+
+// `on` is the object the expression is evaluated on; -1 is the running one.
+void CollectUses(const Script& s, int32_t index, const Fate& fate, int32_t on, std::vector<PropertyUse>& out) {
     const Node& n = s.nodes[index];
     if (IsVariable(n.op) || n.op == OpStructMemberContext)
-        out.push_back({ n.ptr, n.at, n.op, write });
+        out.push_back({ n.ptr, n.at, n.op, fate.write, fate.call, fate.on, fate.arg });
     else if (n.op == OpLetValueOnPersistentFrame)
         out.push_back({ n.ptr, n.at, n.op, true });
     else if (n.op == OpPropertyConst || n.op == OpBitFieldConst)
         out.push_back({ n.ptr, n.at, n.op, false });
 
     const bool isContext = n.op == OpContext || n.op == OpContextFailSilent || n.op == OpClassContext;
-    int i = 0;
+    int32_t i = 0;
     for (int32_t c = n.first; c >= 0; c = s.nodes[c].next, ++i) {
-        bool w = false;
-        if (AssignsFirst(n.op)) w = i == 0;
-        else if (n.op == OpStructMemberContext || n.op == OpInterfaceContext) w = write;
-        else if (n.op == OpArrayGetByRef) w = write && i == 0;
-        else if (isContext) w = write && i == 1;
-        CollectUses(s, c, w, out);
+        Fate f;
+        if (AssignsFirst(n.op)) f.write = i == 0;
+        else if (IsCall(n.op)) f = { false, index, on, i };
+        else if (n.op == OpStructMemberContext || n.op == OpInterfaceContext || (n.op == OpArrayGetByRef && i == 0)
+                 || (isContext && i == 1) || (n.op == OpSwitchValue && IsSwitchResult(n, i))) f = fate;
+        CollectUses(s, c, f, isContext && i == 1 ? n.first : -1, out);
     }
 }
 
@@ -509,7 +529,7 @@ void CollectUses(const Script& s, int32_t index, bool write, std::vector<Propert
 
 std::vector<PropertyUse> PropertyUses(const Script& s) {
     std::vector<PropertyUse> out;
-    for (int32_t n : s.statements) CollectUses(s, n, false, out);
+    for (int32_t n : s.statements) CollectUses(s, n, {}, -1, out);
     return out;
 }
 

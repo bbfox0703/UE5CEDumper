@@ -9,6 +9,8 @@
 static constexpr std::pair<const char*, const char*> kRows[] = { { "-", "" } };   // the cases here check by hand
 static constexpr const char* kRowsVariable = "AURA_SCRIPT_ROWS";
 static constexpr const char* kRowsWriter = "aura_script_test.cpp";
+#include <tuple>
+
 #include "reflection_world.h"
 #include "script_code.h"
 
@@ -347,6 +349,221 @@ static void Properties(const std::string& on) {
     Same("SCR.24 a constant that looks like a property is none" + on, Uses(g.respawn), "Index:0r1w/local");
 }
 
+static std::string Users(uintptr_t prop);
+
+// A function that is given a field by reference and assigns it has written it.
+static void ByReference(const std::string& on) {
+    blk("a field handed to a function that assigns it");
+    constexpr uint64_t kIn = 0x80, kOut = 0x180, kRef = 0x08000180, kConstRef = 0x08000182, kReturn = 0x580;
+    const auto package = [](const char* path) { return Obj(Meta("Package"), path); };
+    const uintptr_t engine = package("/Script/Engine"), game = package("/Game/BP_Kit");
+    const auto under = [](uintptr_t outer, uintptr_t cls) { Put<uintptr_t>(cls + DynOff::UOBJECT_OUTER, outer); return cls; };
+    const auto value = [](const char* type, const char* name, uintptr_t what = 0) {
+        const uintptr_t p = Prop(type, name, 0, 8, what);
+        // A UProperty's slot is the measured one, which is set apart here from the FProperty one.
+        if (!DynOff::bUseFProperty && what && std::string(type) != "ArrayProperty") {
+            Put<uintptr_t>(p + Base(), 0);
+            Put<uintptr_t>(p + DynOff::UPROPERTY_SUBCLASS_START, what);
+        }
+        return p;
+    };
+    struct Slot {
+        int was = DynOff::UPROPERTY_SUBCLASS_START;
+        ~Slot() { DynOff::UPROPERTY_SUBCLASS_START = was; }
+    } slot;
+    DynOff::UPROPERTY_SUBCLASS_START = 0x88;
+    const auto num = [&](const char* name) { return value("FloatProperty", name); };
+    using List = std::vector<std::pair<uintptr_t, uint64_t>>;
+    const auto func = [&](uintptr_t cls, const char* name, const List& params, uint32_t flags = kNative) {
+        const uintptr_t f = Func(name, cls, flags);
+        Params(f, params);
+        return f;
+    };
+    const auto call = [](uintptr_t f, std::initializer_list<uintptr_t> args) {
+        Code c;
+        c.op(OpCallMath).ptr(f);
+        for (uintptr_t a : args) c.self(a);
+        return c.op(OpEndFunctionParms);
+    };
+    const auto uses = [&](Code c) { Body(g.respawn, c.done()); return Uses(g.respawn); };
+
+    const uintptr_t arrays = under(engine, Class("KismetArrayLibrary", 0x28)), sets = under(engine, Class("BlueprintSetLibrary", 0x28));
+    const uintptr_t maps = under(engine, Class("BlueprintMapLibrary", 0x28)), kit = under(engine, Class("KitLibrary", 0x28));
+    Same("REF.01 a result" + on, uses(call(func(kit, "Get", { { num("In"), kIn }, { num("Out"), kOut } }), { g.health, g.mana })),
+         "Mana:0r1w/instance Health:1r0w/instance");
+    Same("REF.02 a reference, a constant one, and a value" + on,
+         uses(call(func(kit, "Change", { { num("A"), kRef }, { num("B"), kConstRef }, { num("C"), kIn } }), { g.health, g.mana, g.index })),
+         "Health:0r1w/instance Index:1r0w/instance Mana:1r0w/instance");
+    Same("REF.03 the return value is no argument" + on,
+         uses(call(func(kit, "Calc", { { num("Ret"), kReturn }, { num("A"), kIn }, { num("B"), kOut } }), { g.health, g.mana })),
+         "Mana:0r1w/instance Health:1r0w/instance");
+    // The container functions declare what they change constant, as they do the item.
+    Same("REF.04 Array_Add" + on, uses(call(func(arrays, "Array_Add", { { num("TargetArray"), kConstRef }, { num("NewItem"), kConstRef } }), { g.items, g.index })),
+         "Items:0r1w/instance Index:1r0w/instance");
+    Same("REF.05 Set_Remove" + on, uses(call(func(sets, "Set_Remove", { { num("TargetSet"), kConstRef }, { num("Item"), kConstRef } }), { g.items, g.index })),
+         "Items:0r1w/instance Index:1r0w/instance");
+    Same("REF.06 Map_Keys reads the map" + on, uses(call(func(maps, "Map_Keys", { { num("TargetMap"), kConstRef }, { num("Keys"), kOut } }), { g.items, g.index })),
+         "Index:0r1w/instance Items:1r0w/instance");
+    Same("REF.07 the same name in another class" + on, uses(call(func(kit, "Array_Add", { { num("TargetArray"), kConstRef } }), { g.items })),
+         "Items:1r0w/instance");
+    Same("REF.08 one whose second argument it is" + on,
+         uses(call(func(under(engine, Class("FieldNotificationLibrary", 0x28)), "SetPropertyValueAndBroadcast",
+                        { { num("Ok"), kIn }, { num("OldValue"), kConstRef }, { num("NewValue"), kConstRef } }), { g.dead, g.health, g.mana })),
+         "Health:0r1w/instance Mana:1r0w/instance bDead:1r0w/instance");
+    const auto stream = [&](const char* type) { return value("StructProperty", "Stream", type ? Struct(type, 8, 4, {}) : 0); };
+    Same("REF.09 drawing from a random stream moves it on" + on, uses(call(func(kit, "Draw", { { stream("RandomStream"), kConstRef } }), { g.stats })),
+         "Stats:0r1w/instance");
+    Same("REF.10 a struct that cannot be named is not taken for one" + on, uses(call(func(kit, "Draw2", { { stream(nullptr), kConstRef } }), { g.stats })),
+         "Stats:1r0w/instance");
+    const uintptr_t math = under(engine, Class("KismetMathLibrary", 0x28));
+    Same("REF.16 taking a random stream apart does not" + on,
+         uses(call(func(math, "BreakRandomStream", { { stream("RandomStream"), kConstRef }, { num("InitialSeed"), kOut } }), { g.stats, g.index })),
+         "Index:0r1w/instance Stats:1r0w/instance");
+    Same("REF.17 drawing from one in that class does" + on,
+         uses(call(func(math, "RandomFloatFromStream", { { stream("RandomStream"), kConstRef } }), { g.stats })), "Stats:0r1w/instance");
+    // Each function of the engine's that changes an argument it declares constant, from its headers (UE 4.15 to 5.8).
+    for (const auto& [cls, name, at] : std::initializer_list<std::tuple<const char*, const char*, int>>{
+             { "KismetArrayLibrary", "Array_Add", 0 }, { "KismetArrayLibrary", "Array_AddUnique", 0 }, { "KismetArrayLibrary", "Array_Append", 0 },
+             { "KismetArrayLibrary", "Array_Clear", 0 }, { "KismetArrayLibrary", "Array_Insert", 0 }, { "KismetArrayLibrary", "Array_Remove", 0 },
+             { "KismetArrayLibrary", "Array_RemoveItem", 0 }, { "KismetArrayLibrary", "Array_Resize", 0 }, { "KismetArrayLibrary", "Array_Reverse", 0 },
+             { "KismetArrayLibrary", "Array_Set", 0 }, { "KismetArrayLibrary", "Array_Shuffle", 0 }, { "KismetArrayLibrary", "Array_ShuffleFromStream", 0 },
+             { "KismetArrayLibrary", "Array_Swap", 0 }, { "BlueprintSetLibrary", "Set_Add", 0 }, { "BlueprintSetLibrary", "Set_AddItems", 0 },
+             { "BlueprintSetLibrary", "Set_Clear", 0 }, { "BlueprintSetLibrary", "Set_Remove", 0 }, { "BlueprintSetLibrary", "Set_RemoveItems", 0 },
+             { "BlueprintMapLibrary", "Map_Add", 0 }, { "BlueprintMapLibrary", "Map_Clear", 0 }, { "BlueprintMapLibrary", "Map_Remove", 0 },
+             { "FieldNotificationLibrary", "SetPropertyValueAndBroadcast", 1 }, { "FieldNotificationLibrary", "SetPropertyValueAndBroadcastFields", 1 },
+             { "MVVMViewModelBase", "K2_SetPropertyValue", 0 }, { "KismetRenderingLibrary", "EndDrawCanvasToRenderTarget", 1 },
+             { "KismetSystemLibrary", "AddFloatHistorySample", 1 } })
+        Same(std::string("REF.18 ") + name + on,
+             uses(call(func(under(engine, Class(cls, 0x28)), name, { { num("A"), kConstRef }, { num("B"), kConstRef }, { num("C"), kConstRef } }), { g.health, g.mana, g.index })),
+             at == 0 ? "Health:0r1w/instance Index:1r0w/instance Mana:1r0w/instance" : "Mana:0r1w/instance Health:1r0w/instance Index:1r0w/instance");
+    Same("REF.11 no function there" + on, uses(call(0x10, { g.health })), "Health:1r0w/instance");
+    Same("REF.12 more arguments than parameters" + on, uses(call(func(kit, "Variadic", { { num("A"), kRef } }), { g.health, g.mana })),
+         "Health:0r1w/instance Mana:1r0w/instance");
+
+    // A part of a field, and another object's.
+    const uintptr_t change = func(kit, "Change1", { { num("A"), kRef } });
+    Same("REF.13 a struct's member" + on, uses(Code().op(OpCallMath).ptr(change).op(OpStructMemberContext).ptr(g.armor).self(g.stats).op(OpEndFunctionParms)),
+         "Stats:0r1w/instance Armor:0r1w/struct");
+    Same("REF.14 an array's element" + on, uses(Code().op(OpCallMath).ptr(change).op(OpArrayGetByRef).self(g.items).self(g.index).op(OpEndFunctionParms)),
+         "Items:0r1w/instance Index:1r0w/instance");
+    Same("REF.15 another object's field" + on, uses(Code().op(OpCallMath).ptr(change).ctx().self(g.owner).mid().self(g.health).op(OpEndFunctionParms)),
+         "Health:0r1w/instance Owner:1r0w/instance");
+
+    // A Blueprint's every array input is a reference that is not constant, so its flags do not say: its statements do.
+    const uintptr_t base = under(game, Class("BP_Kit_C", 0x28));
+    Put<uintptr_t>(g.cls + DynOff::USTRUCT_SUPER, base);
+    const auto scripted = [&](uintptr_t cls, const char* name, const List& params, Code body) {
+        const uintptr_t f = func(cls, name, params, kBlueprint);
+        Body(f, body.done());
+        return f;
+    };
+    const auto through = [](uint64_t p) { return Code().var(OpLocalOutVariable, p); };
+    const auto add = [](Code& c, const Code& more) -> Code& { c.b.insert(c.b.end(), more.b.begin(), more.b.end()); return c; };
+    const auto setsIt = [&](uintptr_t p) { return Code().op(OpLet).ptr(p).var(OpLocalOutVariable, p).fl(1); };
+    const auto passes = [&](uintptr_t f, uintptr_t p) { return Code().op(OpCallMath).ptr(f).var(OpLocalOutVariable, p).op(OpEndFunctionParms); };
+    const uintptr_t arrayAdd = func(arrays, "Array_Append", { { num("TargetArray"), kConstRef }, { num("SourceArray"), kConstRef } });
+    const uintptr_t pa = num("List"), pb = num("List"), pc = num("List"), pd = num("List"), pe = num("List"), pf = num("Out"), pg = num("List");
+    const uintptr_t looks = scripted(base, "Looks", { { pa, kRef } }, [&] { Code c = Code().op(OpLet).ptr(g.delta).local(g.delta); return add(c, through(pa)); }());
+    const uintptr_t fills = scripted(base, "Fills", { { pb, kRef } }, setsIt(pb));
+    Same("REF.20 a Blueprint function that only reads it" + on, uses(call(looks, { g.items })), "Items:1r0w/instance");
+    Same("REF.21 one that assigns it" + on, uses(call(fills, { g.items })), "Items:0r1w/instance");
+    Same("REF.22 one that hands it on to one that does" + on, uses(call(scripted(base, "Hands", { { pc, kRef } }, passes(fills, pc)), { g.items })),
+         "Items:0r1w/instance");
+    Same("REF.23 ...to Array_Append, though its own is constant" + on,
+         uses(call(scripted(base, "Collects", { { pd, kConstRef } }, passes(arrayAdd, pd)), { g.items })), "Items:0r1w/instance");
+    Same("REF.24 its result" + on, uses(call(scripted(base, "Gives", { { pf, kOut } }, Code()), { g.health })), "Health:0r1w/instance");
+    Same("REF.25 a value is its own copy" + on, uses(call(scripted(base, "Copies", { { pe, kIn } }, Code().op(OpLet).ptr(pe).local(pe).fl(1)), { g.health })),
+         "Health:1r0w/instance");
+    Same("REF.26 one with no body" + on, uses(call(func(base, "Abstract", { { num("A"), kRef } }, kBlueprint), { g.health })), "Health:1r0w/instance");
+    Same("REF.27 a native event with none is as it is declared" + on, uses(call(func(kit, "OnFill", { { num("A"), kRef } }, kBlueprint), { g.health })),
+         "Health:0r1w/instance");
+    const uintptr_t broken = func(base, "Broken", { { pg, kRef } }, kBlueprint);
+    { Code c = setsIt(pg); Body(broken, c.op(0xEE)); }
+    Same("REF.28 a body that is not understood" + on, uses(call(broken, { g.health })), "Health:1r0w/instance");
+    // Ping hands it to Pong, which hands it back and then to one that assigns it: both do, whichever is asked first.
+    const uintptr_t p1 = num("V"), p2 = num("V");
+    const uintptr_t ping = func(base, "Ping", { { p1, kRef } }, kBlueprint), pong = func(base, "Pong", { { p2, kRef } }, kBlueprint);
+    Body(ping, passes(pong, p1).done());
+    { Code c = passes(ping, p2); Body(pong, add(c, passes(fills, p2)).done()); }
+    { Code c = call(ping, { g.health }); Same("REF.29 two that call each other" + on, uses(add(c, call(pong, { g.mana }))), "Health:0r1w/instance Mana:0r1w/instance"); }
+    Body(pong, passes(ping, p2).done());
+    Same("REF.30 ...and neither assigns it" + on, uses(call(ping, { g.health })), "Health:1r0w/instance");
+
+    // Three parameters, each with its own fate: assigned, a copy that is changed, handed on as another's second.
+    const uintptr_t m1 = num("List"), m2 = num("Amount"), m3 = num("Other"), m4 = num("Kept");
+    const uintptr_t second = func(kit, "Second", { { num("A"), kConstRef }, { num("B"), kRef } });
+    Code mixed = setsIt(m1);
+    add(mixed, Code().op(OpLet).ptr(m2).local(m2).fl(1)).op(OpCallMath).ptr(second).var(OpLocalOutVariable, m4).var(OpLocalOutVariable, m3).op(OpEndFunctionParms);
+    Same("REF.31 each parameter for itself" + on,
+         uses(call(scripted(base, "Mixed", { { m1, kRef }, { m2, kIn }, { m3, kRef }, { m4, kRef } }, mixed), { g.health, g.mana, g.index, g.dead })),
+         "Health:0r1w/instance Index:0r1w/instance Mana:1r0w/instance bDead:1r0w/instance");
+
+    // By name: on the object itself, and on another whose class the script says.
+    Functions(base, { looks, fills });
+    Put<uintptr_t>(g.cls + DynOff::UOBJECT_OUTER, game);
+    uint8_t byName = OpVirtualFunction;
+    const auto named = [&](Code c, const char* name, uintptr_t arg) { return c.op(byName).name(static_cast<uint32_t>(FName(name))).self(arg).op(OpEndFunctionParms); };
+    Same("REF.40 by name on the object itself" + on, uses(named({}, "fills", g.items)), "Items:0r1w/instance");
+    byName = OpLocalVirtualFunction;
+    Same("REF.40 by name, the other way to write it" + on, uses(named({}, "fills", g.items)), "Items:0r1w/instance");
+    byName = OpVirtualFunction;
+    Same("REF.41 a name nobody has" + on, uses(named({}, "Nobody", g.items)), "Items:1r0w/instance");
+    const uintptr_t other = under(game, Class("BP_Other_C", 0x28)), po = num("X");
+    Functions(other, { scripted(other, "Takes", { { po, kRef } }, setsIt(po)) });
+    const uintptr_t pn = num("X");
+    Code inner;
+    inner.op(OpLocalVirtualFunction).name(static_cast<uint32_t>(FName("Takes"))).var(OpLocalOutVariable, pn).op(OpEndFunctionParms);
+    Same("REF.52 a name in a function of another class is that class's" + on,
+         uses(call(scripted(other, "Wraps", { { pn, kRef } }, inner), { g.health })), "Health:0r1w/instance");
+    const uintptr_t friendly = value("ObjectProperty", "Friend", other), friends = value("ArrayProperty", "Friends", friendly);
+    if (DynOff::bUseFProperty) Put<uintptr_t>(friends + DynOff::FARRAYPROP_INNER, friendly);
+    const auto onObject = [&](const Code& object, const char* name) { Code c; c.ctx(); add(c, object).mid(); return uses(named(c, name, g.health)); };
+    Same("REF.42 on another object" + on, onObject(Code().self(friendly), "Takes"), "Health:0r1w/instance Friend:1r0w/instance");
+    Same("REF.43 on one of a class that has none of that name" + on, onObject(Code().self(friendly), "Fills"), "Friend:1r0w/instance Health:1r0w/instance");
+    Same("REF.44 on an array's element" + on, onObject(Code().op(OpArrayGetByRef).self(friends).intc(0), "Takes"), "Health:0r1w/instance Friends:1r0w/instance");
+    Same("REF.45 on another object's" + on, onObject(Code().ctx().self(g.owner).mid().self(friendly), "Takes"),
+         "Health:0r1w/instance Friend:1r0w/instance Owner:1r0w/instance");
+    Same("REF.46 on a struct's" + on, onObject(Code().op(OpStructMemberContext).ptr(friendly).self(g.stats), "Takes"),
+         "Health:0r1w/instance Stats:1r0w/instance Friend:1r0w/struct");
+    Same("REF.47 on a constant" + on, onObject(Code().var(OpObjectConst, Obj(other, "It")), "Takes"), "Health:0r1w/instance");
+    for (const uint8_t op : { OpDynamicCast, OpObjToInterfaceCast, OpCrossInterfaceCast, OpInterfaceToObjCast })
+        Same("REF.48 on a cast" + on, onObject(Code().op(op).ptr(other).self(g.owner), "Takes"), "Health:0r1w/instance Owner:1r0w/instance");
+    for (const uint8_t op : { OpLocalVariable, OpLocalOutVariable, OpDefaultVariable, OpClassSparseDataVariable }) {
+        onObject(Code().var(op, friendly), "Takes");
+        check("REF.53 on another kind of variable" + on, Uses(g.respawn).rfind("Health:0r1w/instance ", 0) == 0, Uses(g.respawn));
+    }
+    Same("REF.54 on a class's default of a field" + on, onObject(Code().op(OpClassContext).self(g.owner).mid().var(OpDefaultVariable, friendly), "Takes"),
+         "Health:0r1w/instance Owner:1r0w/instance Friend:1r0w/default");
+    Same("REF.49 on itself, said so" + on, onObject(Code().op(OpSelf), "Fills"), "Health:0r1w/instance");
+    Same("REF.50 through an interface" + on, onObject(Code().op(OpInterfaceContext).self(value("InterfaceProperty", "Face", other)), "Takes"),
+         "Health:0r1w/instance Face:1r0w/instance");
+    Same("REF.51 on a field of no known class" + on, onObject(Code().self(g.owner), "Takes"), "Health:1r0w/instance Owner:1r0w/instance");
+
+    // A function the class has through an interface alone, as a native class that implements one does.
+    const uintptr_t face = under(engine, Class("TagInterface", 0x28)), faceBase = under(engine, Class("OlderInterface", 0x28));
+    Functions(face, { func(face, "GetTags", { { num("Tags"), kRef } }) });
+    Functions(faceBase, { func(faceBase, "GetOld", { { num("Tags"), kRef } }) });
+    Put<uintptr_t>(face + DynOff::USTRUCT_SUPER, faceBase);
+    const uintptr_t implemented = Data(16);
+    Put<uintptr_t>(implemented, face);
+    Put<int32_t>(implemented + 8, 0x30);
+    const int interfacesAt = DynOff::UCLASS_INTERFACES.exchange(0xC0);
+    Head(base + 0xC0, implemented, 1, 1);
+    Same("REF.55 one of an interface its base implements" + on, uses(named({}, "GetTags", g.health)), "Health:0r1w/instance");
+    Same("REF.56 ...or of that interface's own base" + on, uses(named({}, "GetOld", g.health)), "Health:0r1w/instance");
+    DynOff::UCLASS_INTERFACES.store(-1);
+    Same("REF.57 where interfaces cannot be read" + on, uses(named({}, "GetTags", g.health)), "Health:1r0w/instance");
+    DynOff::UCLASS_INTERFACES.store(interfacesAt);
+
+    // The list of functions that use a field counts the same.
+    Body(g.respawn, call(fills, { g.armor }).done());
+    Same("REF.60 the functions that use it" + on, Users(g.armor), "Respawn:0r1w/instance");
+    Body(g.respawn, named({}, "Fills", g.armor).done());
+    Same("REF.62 by name" + on, Users(g.armor), "Respawn:0r1w/instance");
+    Body(g.respawn, named({}, "Looks", g.armor).done());
+    Same("REF.61 one that only reads it" + on, Users(g.armor), "Respawn:1r0w/instance");
+}
+
 static std::string Users(uintptr_t prop) {
     std::string s;
     for (const auto& x : Aura::FindPropertyXrefs(prop, false, 50).xrefs)
@@ -380,7 +597,7 @@ int main() {
     BuildWorld();
     for (const bool fprop : { true, false }) {
         const std::string on = fprop ? "" : " [U]";
-        for (void (*run)(const std::string&) : { Listing, ByName, OnSelf, Inlined, Without, Properties, Xrefs }) {
+        for (void (*run)(const std::string&) : { Listing, ByName, OnSelf, Inlined, Without, Properties, ByReference, Xrefs }) {
             Build(fprop);
             run(on);
         }

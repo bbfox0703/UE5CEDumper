@@ -1648,11 +1648,11 @@ disassembling native x64 code (heuristic) for a native one. Read-only.
 | `method` | string | `"bytecode"` (exact), `"disasm"` (native, heuristic), `"none"` (native but analysis unavailable), `"blueprint_no_script"` (script function with no usable bytecode: nothing analysed), `"bytecode_unreadable"` (bytecode did not read: nothing scanned). The last two are refusals, not "touches nothing". |
 | `unmapped` | int | Disasm: `[reg+off]` accesses matching no property. |
 | `budget_hit` | bool | Disasm: the instruction budget ran out; `props` is a prefix. |
-| `decoded` | bool | With `"bytecode"`: every statement was understood, so each read and write is exact. `false`: the bytes were scanned for the access opcodes instead. An older DLL does not send it. |
+| `decoded` | bool | With `"bytecode"`: every statement was understood, so each read and write is exact, apart from the calls named below. `false`: the bytes were scanned for the access opcodes instead. An older DLL does not send it. |
 | `props[].prop_addr` | hex string | Property. |
 | `props[].name` / `type` | string | Name and type, e.g. `FloatProperty`. |
 | `props[].occurrences` | int | Accesses. |
-| `props[].write_count` | int | Of those, writes. |
+| `props[].write_count` | int | Of those, writes: assignments, and arguments that the called function assigns. |
 | `props[].scope` | string | `instance`, `local`, `default`, `sparse`, `struct`, `frame`, `constant` (the property itself as a value). |
 | `props[].offset` | int | Disasm: member offset; -1 otherwise. |
 | `props[].confidence` | string | Disasm: `"high"` (base proven `this`) or `"low"`; `""` for bytecode. |
@@ -1662,8 +1662,12 @@ disassembling native x64 code (heuristic) for a native one. Read-only.
 | `props[].shared_offset` | int | Present when > 1: properties sharing this offset (packed bools); an access may be to any of them. |
 
 **Errors and notes**
-- `"Missing func_addr"`. Assigning a struct's member or an array's element writes the struct or the array too. With
-  `decoded` false, a write whose left side is wrapped (`Other.Field = x`) counts as a read.
+- `"Missing func_addr"`. Assigning a struct's member or an array's element writes the struct or the array too.
+- A property passed by reference to a function that assigns it is written: `Array_Add(self.List, x)` writes `List` and
+  reads `x`. A native function's declaration says what it assigns; a Blueprint function's own bytecode is followed. It
+  counts as a read when that cannot be found out: a call by name on an object of no known class, a Blueprint interface's
+  function, a function whose bytecode is not understood, and an override that assigns what the function it replaces does not.
+- With `decoded` false, a write whose left side is wrapped (`Other.Field = x`) and one by a called function count as reads.
 
 **Example**
 ```json
@@ -1761,13 +1765,13 @@ bytecode and are never found here. Read-only; scans every function (30 s deadlin
 | `xrefs[].func_name` / `func_full` | string | Short and full name. |
 | `xrefs[].owner_class` / `owner_class_addr` | string / hex string | Owning class. |
 | `xrefs[].occurrences` | int | Accesses in the bytecode. An assignment and a context name their property once more ahead of the access; that is not counted. |
-| `xrefs[].write_count` | int | Of those, assignments (reads = occurrences - write_count). Assigning a struct's member or an array's element writes the struct or the array too. |
+| `xrefs[].write_count` | int | Of those, writes (reads = occurrences - write_count), by the rules of `walk_function_props`: assignments, those of a struct's member or an array's element, and arguments that the called function assigns. |
 | `xrefs[].kind` | string | `"instance"`, `"local"` or `"ref"`. |
 | `xrefs[].event` | string | Present for ubergraph functions: the Blueprint event(s) from whose start the reference can be reached, comma-separated. |
 
 **Errors and notes**
 - `"Missing prop_addr"`. A function whose bytecode is not understood to its end is scanned byte by byte instead: a wrapped
-  assignment (`Other.Field = x`) then counts as a read, and `event` is the event that starts nearest before the reference.
+  assignment (`Other.Field = x`) and a write by a called function then count as reads, and `event` is the event that starts nearest before the reference.
 
 **Example**
 ```json

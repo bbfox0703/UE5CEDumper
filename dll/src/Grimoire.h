@@ -26,6 +26,48 @@ constexpr int            LOG_RETENTION_DAYS = 21;     // archived runs older tha
 constexpr size_t         LOG_MAX_SIZE_MB  = 8;
 constexpr size_t         LOG_MAX_SIZE     = LOG_MAX_SIZE_MB * 1024 * 1024;
 
+// The engine's functions that change an argument they declare constant, and which one it is. The flags of such an
+// argument are those of one that is only read (Array_Add's array and its new item look alike), so they are named here.
+// From 5.7 the array functions declare it as it is.
+struct ConstArgumentWriter {
+    std::string_view ownerClass;
+    std::string_view function;
+    int              argument;
+};
+constexpr ConstArgumentWriter CONST_ARGUMENT_WRITERS[] = {
+    { "KismetArrayLibrary", "Array_Add", 0 },
+    { "KismetArrayLibrary", "Array_AddUnique", 0 },
+    { "KismetArrayLibrary", "Array_Append", 0 },
+    { "KismetArrayLibrary", "Array_Clear", 0 },
+    { "KismetArrayLibrary", "Array_Insert", 0 },
+    { "KismetArrayLibrary", "Array_Remove", 0 },
+    { "KismetArrayLibrary", "Array_RemoveItem", 0 },
+    { "KismetArrayLibrary", "Array_Resize", 0 },
+    { "KismetArrayLibrary", "Array_Reverse", 0 },
+    { "KismetArrayLibrary", "Array_Set", 0 },
+    { "KismetArrayLibrary", "Array_Shuffle", 0 },
+    { "KismetArrayLibrary", "Array_ShuffleFromStream", 0 },
+    { "KismetArrayLibrary", "Array_Swap", 0 },
+    { "BlueprintSetLibrary", "Set_Add", 0 },
+    { "BlueprintSetLibrary", "Set_AddItems", 0 },
+    { "BlueprintSetLibrary", "Set_Clear", 0 },
+    { "BlueprintSetLibrary", "Set_Remove", 0 },
+    { "BlueprintSetLibrary", "Set_RemoveItems", 0 },
+    { "BlueprintMapLibrary", "Map_Add", 0 },
+    { "BlueprintMapLibrary", "Map_Clear", 0 },
+    { "BlueprintMapLibrary", "Map_Remove", 0 },
+    { "FieldNotificationLibrary", "SetPropertyValueAndBroadcast", 1 },
+    { "FieldNotificationLibrary", "SetPropertyValueAndBroadcastFields", 1 },
+    { "MVVMViewModelBase", "K2_SetPropertyValue", 0 },
+    { "KismetRenderingLibrary", "EndDrawCanvasToRenderTarget", 1 },
+    { "KismetSystemLibrary", "AddFloatHistorySample", 1 },
+};
+
+// Drawing from a random stream moves it on although it is declared constant; this function of the math library takes one
+// and leaves it alone.
+constexpr std::string_view RANDOM_STREAM_READER_CLASS = "KismetMathLibrary";
+constexpr std::string_view RANDOM_STREAM_READER       = "BreakRandomStream";
+
 // --- Hint Cache ---
 constexpr const wchar_t* HINT_CACHE_PREFIX = L"UE5CEDumper";  // File: UE5CEDumper.{COMPUTERNAME}.json
 

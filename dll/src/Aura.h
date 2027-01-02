@@ -1589,10 +1589,10 @@ struct PropertyXref {
     std::string ownerClassName;
     int32_t     occurrences    = 0;    // accesses in this function's bytecode (an assignment's or a context's own
                                        // copy of the property pointer is not one)
-    int32_t     writeCount     = 0;    // of those, how many are assignment destinations
-                                       // (EX_Let* LHS). reads = occurrences - writeCount.
-                                       // In a script Phrase could not decode, a wrapped LHS (Other.Field/
-                                       // Struct.Member/Arr[i] = x) is not detected and counts as a read.
+    int32_t     writeCount     = 0;    // of those, how many write it: an assignment (EX_Let* LHS), or a call that is
+                                       // given it by reference and assigns it. reads = occurrences - writeCount.
+                                       // In a script Phrase could not decode, such a call and a wrapped LHS
+                                       // (Other.Field/Struct.Member/Arr[i] = x) are not detected and count as reads.
     std::string kind;                  // "instance" (0x01) / "local" (0x00) / "ref"
 
     // For hits inside a Blueprint ubergraph (ExecuteUbergraph_*), the BP
@@ -1677,7 +1677,8 @@ bool IsScriptFunction(uintptr_t funcAddr);
 //
 // Given ONE UFunction, parse its Kismet bytecode and list every FProperty it
 // references, with read/write classification (Phrase::PropertyUses). Assigning a
-// struct's member or an array's element writes the struct or the array too. A
+// struct's member or an array's element writes the struct or the array too, and so
+// does a called function that is given one by reference and assigns it. A
 // script Phrase could not decode (`decoded` false) is scanned for the
 // value-access opcodes instead, where a write whose LHS is wrapped (Other.Field /
 // Struct.Member / Arr[i] = x) is reported as a read. Every pointer is validated via
@@ -1712,7 +1713,7 @@ struct FunctionPropRef {
 struct FunctionPropRefResult {
     int32_t scriptBytes = 0;       // UStruct::Script.Num (0 = native / empty)
     std::vector<FunctionPropRef> refs;
-    // "bytecode" = Path 1, from the Kismet bytecode (exact when `decoded`). "disasm" = Path 2 native x64
+    // "bytecode" = Path 1, from the Kismet bytecode (see `decoded`). "disasm" = Path 2 native x64
     // disassembly (heuristic — see FunctionPropRef::confidence). "none" =
     // native but analysis unavailable (Func offset unresolved / unreadable).
     // Two REFUSALS, which the UI must never render as "touches nothing":
@@ -1727,7 +1728,8 @@ struct FunctionPropRefResult {
     // exhaustive answer to "which fields does this touch?".
     // Always false for the bytecode path, which is exact.
     bool budgetHit = false;
-    bool decoded = false;          // bytecode: every statement was understood, so each read and write is exact
+    bool decoded = false;          // bytecode: every statement was understood, so each access is known, and each
+                                   // write but one by a called function that cannot be told (AssignedArguments)
 };
 
 FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr);

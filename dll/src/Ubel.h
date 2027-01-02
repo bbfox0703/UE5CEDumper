@@ -561,6 +561,25 @@ bool ResolveFunctionInfo(uintptr_t funcAddr, FunctionInfo& out);
 // or the chain cannot be read.
 bool ReadReturnSlot(uintptr_t funcAddr, int32_t& offset, int32_t& size);
 
+// A function's arguments in the order a call gives them: its parameters without the return value. False when the chain
+// cannot be read; `args` then holds what came before.
+struct FunctionArg {
+    uintptr_t prop  = 0;    // the FProperty* (UProperty* before 4.25)
+    uint64_t  flags = 0;    // its EPropertyFlags
+    bool IsConst() const     { return (flags & 0x2) != 0; }          // CPF_ConstParm
+    bool IsOut() const       { return (flags & 0x100) != 0; }        // CPF_OutParm: a result or any reference, a constant one too
+    bool IsReference() const { return (flags & 0x08000000) != 0; }   // CPF_ReferenceParm: what the caller passes comes in
+};
+bool ReadArguments(uintptr_t funcAddr, std::vector<FunctionArg>& args);
+// Is this property an FRandomStream? Drawing from one moves it on, so a constant reference to it is no promise.
+bool IsRandomStream(uintptr_t prop);
+// The class an object or interface property's values are of, as it is declared; 0 for any other property.
+uintptr_t DeclaredClassOf(uintptr_t prop);
+// The property an array's elements are described by, 0 when that cannot be read.
+uintptr_t ElementPropertyOf(uintptr_t arrayProp);
+// The functions a class declares itself, not those it inherits: each one's name and address.
+std::vector<std::pair<std::string, uintptr_t>> DeclaredFunctions(uintptr_t cls);
+
 // Which of a function's arguments it may assign, one bit each (bit 0 is the first; the return value is not counted).
 // `outs`: a result only, or a value it changes; a random stream is one, though it is declared const, since drawing from it
 // moves it on. `constRefs`: declared const, which a few engine functions (Array_Add) are not true to. False when the chain cannot be read, or has more than the bits hold.

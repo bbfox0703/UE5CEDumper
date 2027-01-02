@@ -6756,7 +6756,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Path 2 only: the disassembler hit its instruction budget, so `props`
             // is a prefix rather than the whole story.
             data["budget_hit"]   = res.budgetHit;
-            // Path 1 only: every statement was understood, so each read and write is exact.
+            // Path 1 only: every statement was understood (Aura.h's FunctionPropRefResult::decoded says what that means).
             if (res.method == "bytecode") data["decoded"] = res.decoded;
             json arr = json::array();
             for (const auto& r : res.refs) {

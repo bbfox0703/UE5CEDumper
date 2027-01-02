@@ -2616,37 +2616,75 @@ static void ReadFuncFlagsAndParams(uintptr_t funcAddr, FunctionInfo& fi) {
 
 static uintptr_t ParamSlotObject(uintptr_t prop, const std::string& typeName);   // defined with the parameter names below
 
-// Can this parameter be a random stream? Yes as well for a struct that cannot be named.
-static bool MayBeRandomStream(uintptr_t prop) {
-    const std::string type = DynOff::bUseFProperty ? GetFieldTypeName(prop) : GetUPropertyTypeName(prop);
-    if (type != "StructProperty") return false;
-    const uintptr_t layout = ParamSlotObject(prop, type);
-    return !layout || GetName(layout) == "RandomStream";
+static std::string PropertyTypeName(uintptr_t prop) {
+    return DynOff::bUseFProperty ? GetFieldTypeName(prop) : GetUPropertyTypeName(prop);
 }
 
-bool ReadAssignedArgs(uintptr_t funcAddr, uint64_t& outs, uint64_t& constRefs) {
-    constexpr uint64_t CPF_ConstParm = 0x0002, CPF_Parm = 0x0080, CPF_OutParm = 0x0100, CPF_ReturnParm = 0x0400;
-    outs = constRefs = 0;
+// Can this parameter be a random stream? Yes as well for a struct that cannot be named.
+static bool MayBeRandomStream(uintptr_t prop) {
+    const std::string type = PropertyTypeName(prop);
+    return type == "StructProperty" && (!ParamSlotObject(prop, type) || IsRandomStream(prop));
+}
+
+bool IsRandomStream(uintptr_t prop) {
+    const std::string type = PropertyTypeName(prop);
+    const uintptr_t layout = type == "StructProperty" ? ParamSlotObject(prop, type) : 0;
+    return layout && GetName(layout) == "RandomStream";
+}
+
+uintptr_t DeclaredClassOf(uintptr_t prop) {
+    const std::string type = prop ? PropertyTypeName(prop) : std::string();
+    return type == "StructProperty" ? 0 : ParamSlotObject(prop, type);
+}
+
+uintptr_t ElementPropertyOf(uintptr_t arrayProp) {
+    if (!arrayProp || PropertyTypeName(arrayProp) != "ArrayProperty") return 0;
+    return ProbeInnerProperty(arrayProp, DynOff::FARRAYPROP_INNER).first;
+}
+
+std::vector<std::pair<std::string, uintptr_t>> DeclaredFunctions(uintptr_t cls) {
+    std::vector<std::pair<std::string, uintptr_t>> out;
+    uintptr_t at = 0;
+    if (!cls || !Macht::ReadSafe(cls + DynOff::USTRUCT_CHILDREN, at)) return out;
+    constexpr int kMaxChildren = 4096;   // as WalkFunctions: a chain that is a ring ends here
+    for (int i = 0; at && i < kMaxChildren; ++i) {
+        uintptr_t meta = 0, next = 0;
+        if (Macht::ReadSafe(at + Grimoire::OFF_UOBJECT_CLASS, meta) && meta && GetName(meta) == "Function")
+            out.emplace_back(GetName(at), at);
+        if (!Macht::ReadSafe(at + DynOff::UFIELD_NEXT, next)) break;
+        at = next;
+    }
+    return out;
+}
+
+bool ReadArguments(uintptr_t funcAddr, std::vector<FunctionArg>& args) {
+    constexpr uint64_t CPF_Parm = 0x0080, CPF_ReturnParm = 0x0400;
+    args.clear();
     const bool fprop = DynOff::bUseFProperty;
     uintptr_t cur = 0;
     if (!funcAddr || !Macht::ReadSafe(funcAddr + (fprop ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN), cur))
         return false;
     if (fprop) cur = DynOff::StripFFieldTag(cur);
-    for (int arg = 0, seen = 0; cur != 0; ++seen) {
+    for (int seen = 0; cur != 0; ++seen) {
         uint64_t flags = 0;
         uintptr_t next = 0;
         if (seen >= 256 || (fprop && DynOff::IsFFieldVariantUObject(cur))
             || !Macht::ReadSafe<uint64_t>(cur + (fprop ? DynOff::FPROPERTY_FLAGS : DynOff::UPROPERTY_FLAGS), flags))
             return false;
         if (!(flags & CPF_Parm)) break;            // a Blueprint function's locals follow its parameters
-        if (!(flags & CPF_ReturnParm)) {
-            if (arg >= 64) return false;
-            if (flags & CPF_OutParm) (flags & CPF_ConstParm && !MayBeRandomStream(cur) ? constRefs : outs) |= 1ull << arg;
-            ++arg;
-        }
+        if (!(flags & CPF_ReturnParm)) args.push_back({ cur, flags });
         if (!Macht::ReadSafe(cur + (fprop ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT), next)) return false;
         cur = fprop ? DynOff::StripFFieldTag(next) : next;
     }
+    return true;
+}
+
+bool ReadAssignedArgs(uintptr_t funcAddr, uint64_t& outs, uint64_t& constRefs) {
+    outs = constRefs = 0;
+    std::vector<FunctionArg> args;
+    if (!ReadArguments(funcAddr, args) || args.size() > 64) return false;
+    for (size_t i = 0; i < args.size(); ++i)
+        if (args[i].IsOut()) (args[i].IsConst() && !MayBeRandomStream(args[i].prop) ? constRefs : outs) |= 1ull << i;
     return true;
 }
 

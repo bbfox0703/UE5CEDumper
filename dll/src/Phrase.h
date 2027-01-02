@@ -114,9 +114,15 @@ struct PropertyUse {
     int32_t  at        = 0;       // the offset of the opcode that accesses it
     uint8_t  op        = 0;       // that opcode: which kind of variable it is
     bool     write     = false;   // the statement assigns it, or a part of it
+    // Handed to a function as an argument, itself or a part of it: the function can assign it through a reference. Which
+    // function that is, and what it does, is not in this script. -1 when it is no argument.
+    int32_t  call      = -1;      // the call, as an index into Script::nodes
+    int32_t  on        = -1;      // the object it is called on, as one; -1 for the running object
+    int32_t  arg       = -1;      // which argument, from 0
 };
 // Every access, in script order. Assigning Other.Field writes Field and reads Other; assigning Struct.Member writes
-// both; assigning Array[i] writes Array and reads i. A property that is passed to a function by reference reads.
+// both; assigning Array[i] writes Array and reads i. An argument is the same with `call` in place of `write`: passing
+// Array[i] hands Array over and reads i, and a select hands over each value it can give. A broadcast hands over nothing: its receivers get copies.
 std::vector<PropertyUse> PropertyUses(const Script& s);
 
 // ── what runs after what ─────────────────────────────────────────────────────

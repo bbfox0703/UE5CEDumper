@@ -281,6 +281,56 @@ static void Uses() {
     Eq("U.12 another object's struct's member",
        uses(Code().op(OpLet).ptr(Armor).ctx().self(Owner_).mid().op(OpStructMemberContext).ptr(Armor).self(Stats).fl(1).done()),
        "Owner:r Armor:w Stats:w");
+
+    // What a call is given: the function, the argument's number, and the object when it is not the running one.
+    auto given = [](const Code& c) {
+        std::string out;
+        Fake f;
+        const Script s = Decode(c.b, Format::For(504));
+        for (const PropertyUse& u : PropertyUses(s)) {
+            out += (out.empty() ? "" : " ") + f.of(u.prop) + (u.write ? ":w" : ":r");
+            if (u.call < 0) { if (u.on >= 0 || u.arg >= 0) out += "!"; continue; }
+            out += ">" + std::string(OpName(s.nodes[u.call].op)) + "#" + std::to_string(u.arg);
+            if (u.on >= 0) out += "@" + f.of(s.nodes[u.on].ptr);
+        }
+        return out;
+    };
+    Eq("U.20 each argument and its number", given(Code().op(OpFinalFunction).ptr(Heal).self(Health).intc(1).local(Damage).op(OpEndFunctionParms).done()),
+       "Health:r>FinalFunction#0 Damage:r>FinalFunction#2");
+    for (const uint8_t op : { OpLocalFinalFunction, OpCallMath })
+        Eq("U.21 another kind of call", given(Code().op(op).ptr(Heal).self(Health).op(OpEndFunctionParms).done()),
+           "Health:r>" + std::string(OpName(op)) + "#0");
+    for (const uint8_t op : { OpVirtualFunction, OpLocalVirtualFunction })
+        Eq("U.22 a call by name", given(Code().op(op).name(1).self(Health).op(OpEndFunctionParms).done()),
+           "Health:r>" + std::string(OpName(op)) + "#0");
+    Eq("U.23 on another object", given(Code().ctx().self(Owner_).mid().op(OpVirtualFunction).name(1).self(Health).op(OpEndFunctionParms).done()),
+       "Owner:r Health:r>VirtualFunction#0@Owner");
+    Eq("U.24 a struct's member hands over the struct too",
+       given(Code().op(OpCallMath).ptr(Heal).op(OpStructMemberContext).ptr(Armor).self(Stats).op(OpEndFunctionParms).done()),
+       "Armor:r>CallMath#0 Stats:r>CallMath#0");
+    Eq("U.25 an element hands over the array, and reads the index",
+       given(Code().op(OpCallMath).ptr(Heal).op(OpArrayGetByRef).self(Items).self(Index).op(OpEndFunctionParms).done()),
+       "Items:r>CallMath#0 Index:r");
+    Eq("U.26 another object's field", given(Code().op(OpCallMath).ptr(Heal).ctx().self(Owner_).mid().self(Health).op(OpEndFunctionParms).done()),
+       "Owner:r Health:r>CallMath#0");
+    Eq("U.27 an argument of an argument belongs to the inner call",
+       given(Code().op(OpCallMath).ptr(Heal).op(OpFinalFunction).ptr(Subtract).intc(1).self(Health).op(OpEndFunctionParms).self(Damage).op(OpEndFunctionParms).done()),
+       "Health:r>FinalFunction#1 Damage:r>CallMath#1");
+    Eq("U.28 a broadcast gives copies", given(Code().op(OpCallMulticastDelegate).ptr(Heal).self(OnHit).self(Health).op(OpEndFunctionParms).done()),
+       "OnHit:r Health:r");
+    Eq("U.29 an array's elements are no arguments", given(Code().op(OpCallMath).ptr(Heal).op(OpArrayConst).ptr(Items).i32(1).self(Health).op(OpEndArrayConst).op(OpEndFunctionParms).done()),
+       "Health:r");
+    Eq("U.30 what a call's result goes to is written, not handed over",
+       given(Code().op(OpLet).ptr(Health).self(Health).op(OpCallMath).ptr(Heal).self(Damage).op(OpEndFunctionParms).done()),
+       "Health:w Damage:r>CallMath#0");
+    Eq("U.31 in a call on another object, an inner call is on the running one",
+       given(Code().ctx().self(Owner_).mid().op(OpFinalFunction).ptr(Heal).op(OpVirtualFunction).name(1).self(Health).op(OpEndFunctionParms).op(OpEndFunctionParms).done()),
+       "Owner:r Health:r>VirtualFunction#0");
+    // The chosen one of a select's values is the argument itself; what is compared, and what it is compared with, are read.
+    Eq("U.32 a select hands over each value it can give",
+       given(Code().op(OpCallMath).ptr(Heal).op(OpSwitchValue).raw<uint16_t>(2).i32(0).self(Index)
+                   .self(Flag).i32(0).self(Items).self(Tmp).i32(0).self(Stats).self(Health).op(OpEndFunctionParms).done()),
+       "Index:r bDead:r Items:r>CallMath#0 Tmp:r Stats:r>CallMath#0 Health:r>CallMath#0");
 }
 
 static void Flow() {
@@ -784,6 +834,6 @@ int main() {
     Stops();
     Deep();
     Fuzz();
-    std::printf("phrase_script_test: %d passed, %d failed\n", g_pass, g_fail);
+    std::printf("\n%d checks, %d failure(s)\n", g_pass + g_fail, g_fail);
     return g_fail;
 }

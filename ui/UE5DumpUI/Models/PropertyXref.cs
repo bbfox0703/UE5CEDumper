@@ -27,10 +27,9 @@ public sealed class PropertyXrefMatch
     public int Occurrences { get; init; }
 
     /// <summary>
-    /// Of <see cref="Occurrences"/>, how many are assignment destinations
-    /// (EX_Let* LHS) — i.e. the function WRITES the field. Reads =
-    /// Occurrences - WriteCount. Best-effort: wrapped LHS (Other.Field /
-    /// Struct.Member / Arr[i] = x) isn't detected and counts as a read.
+    /// Of <see cref="Occurrences"/>, how many write the field: an assignment to it or to a part of it, or a call that
+    /// is given it by reference and assigns it. Reads = Occurrences - WriteCount. In a script the DLL could not decode
+    /// to its end, a write other than a plain assignment counts as a read.
     /// </summary>
     public int WriteCount { get; init; }
 
