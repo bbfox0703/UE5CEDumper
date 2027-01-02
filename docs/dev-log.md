@@ -29,6 +29,25 @@ builds ≤696 in
 
 -----
 
+## 2027-01-02 (build 3863) — A field handed to a function that changes it counts as written
+
+- `Array_Add(self.List, x)` was a read of `List` in the **Props** list and in the list of functions that use a field, so a
+  field that is changed by such calls alone looked as if nothing wrote it. It is a write now, and `x` stays a read. The same
+  goes for a part of a field, for another object's field, and for each value a Select can give.
+- **What the called function assigns is looked up, not assumed.** A native function's declaration says it. The engine's
+  array, set and map functions declare the container they change constant (arrays until 5.6), so they are named, with five
+  others. A Blueprint function's declaration does not say it: each of its array inputs is a reference that is not constant.
+  Its bytecode is followed instead, through the functions it hands the value on to.
+- **It stays a read when that cannot be found out**: a Blueprint interface's function, a call by name on an object of no
+  known class, a function whose bytecode is not understood. An override that assigns what the function it replaces does not
+  is not seen. The Props dialog says so.
+- In the Script view, a call by name now also opens a function that the class has through an interface.
+
+Verification: each of 11 rules was taken out in turn, and a test then failed. A second program, with its own decoder and a
+different way to find what is assigned (over every script of the game at once), gives the same counts on Romancing SaGa 2
+(172,430 in 23,059 scripts) and on DQ VII Reimagined (3,771 in 1,022), both UE 4.27. 1,525 accesses to an object's own
+fields in the first became writes. No UE 5 game was run, and the two dialogs were not opened in the UI.
+
 ## 2027-01-02 (no build change) — A C++ test that failed now and then no longer finds itself
 
 - PR 591's CI failed on one check of `genau_scan_test`, `FINDOBJECTS.03`. Nothing in the program was wrong, and the change
