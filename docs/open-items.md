@@ -30,6 +30,7 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 |---|---|---|---|---|
 | `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye (not owned; last run on a free weekend) | todo |
+| `[UI-TEXT-3865-2027-01-02]` | LOW | 46 texts of the UI say something the program does not do; three of them are faults of the program. | nothing | todo |
 | `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe failed once under the full suite. Not the listing itself: it missed none of 4,485. | to fail again | todo |
 | `` **`Genau` Step 6.5:** `` | INFO | Field name offset 0x28 can be marked as measured after Step 5 disproved it; no known title reaches this. | no host known | todo |
 
@@ -217,7 +218,6 @@ Nothing to do until something outside happens or a thing seen once comes back.
 | `[AOBM-FIND-ACCESS]` | INFO | Find what accesses an address from the UI waits for the rest of AOBMaker request R9. | AOBMaker | todo |
 | `[AOBM-RECORD-HOTKEYS]` | INFO | Hotkeys on pushed records wait for AOBMaker to accept request R10. | AOBMaker | todo |
 | `decoy recovery was not exercised live` | INFO | Avowed sometimes gives a false object list; confirm the recovery on a launch where that happens, since the checked launch found the real one. | Avowed | register |
-| `[STRUCTPROBE-ANY-NAME]` | INFO | Five DQ XI S Blueprint object properties show no class; not investigated. | DQ XI S | todo |
 | `one decoy of eight read` | INFO | One decoy actor once held the forced value and it was never reproduced; watch for it in later Solide runs. | DumperTest 5.4 | todo |
 | `[LUSHFOIL-VERSION-PROXY-IGNORED]` | INFO | Lushfoil no longer loads our version.dll proxy; find which module loads VERSION.dll first and whether dxgi or winmm still works there. | Lushfoil Photography Sim | todo |
 | `The PC bug-checked at about 13:02:40` | INFO | Read the 2026-10-28 minidump elevated to name the failing driver, if the crash comes back. | maintainer's decision | todo |
