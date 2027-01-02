@@ -1010,7 +1010,7 @@
     <sys:String x:Key="str.ClassFilter.Partial">⚠ Counts are partial — the result list was capped, so these are a lower bound.</sys:String>
     <sys:String x:Key="str.ClassFilter.Clear">Clear (show all)</sys:String>
     <sys:String x:Key="str.ClassFilter.AutoDetect">Auto-detect</sys:String>
-    <sys:String x:Key="str.Tip.ClassFilter.AutoDetect">Pre-tick classes that are provably engine/system noise — UI widgets, sound, textures, materials, particles, anim instances, or classes in an engine package. This includes engine classes that can hold gameplay values, such as CharacterMovementComponent or PlayerState. The picks are reversible — untick any you want to keep.</sys:String>
+    <sys:String x:Key="str.Tip.ClassFilter.AutoDetect">Pre-tick the engine/system classes: UI widgets, sound, textures, materials, particles, anim instances, or classes in an engine package. This includes engine classes that can hold gameplay values, such as CharacterMovementComponent or PlayerState. The picks are reversible — untick any you want to keep.</sys:String>
 
     <!-- Class Pivot: right-click hide + hidden-class chips -->
     <sys:String x:Key="str.Pivot.Discover.SnapshotGone">The snapshot these targets came from is no longer in the list. Search for changed targets again.</sys:String>
@@ -1673,7 +1673,7 @@
     <sys:String x:Key="str.Tip.Con.RunSelected">Invoke the currently selected row. Same code path as Run on a row.</sys:String>
     <sys:String x:Key="str.Tip.Con.RunRow">Invoke this exec command. No-arg commands run directly via pipe; commands with parameters open the Invoke dialog to fill them in.</sys:String>
     <sys:String x:Key="str.Tip.Con.OpenLive">Try to open a live object of the implementing class or a subclass in Live Walker. Falls back to Class Struct when none is live (a CheatManager is often not live until a PlayerController spawns). On a subclass's object the command is inherited, so it is not in Live Walker's list, and the status line says so.</sys:String>
-    <sys:String x:Key="str.Tip.Con.CopyAaScript">Open the Copy AA Script (Baked) dialog for this exec command — useful when you want to bake the invoke into a CE Auto Assembler script for table sharing.</sys:String>
+    <sys:String x:Key="str.Tip.Con.CopyAaScript">Make a baked CE script that runs this exec command, for a table you can share. With parameters or a return value, the Copy AA Script (Baked) dialog opens first; with neither, the record goes straight into CE's current table, or to the clipboard when AOBMaker is not reachable.</sys:String>
     <sys:String x:Key="str.Tip.Con.Replay">Re-run this command. Requires the discovery list to still be loaded (re-launch wipes the cache).</sys:String>
 
     <!-- Console: Debug Camera state-aware helper (visible only when the

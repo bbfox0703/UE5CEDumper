@@ -410,6 +410,7 @@ public class WikiTooltipAccuracyB3Tests
     [InlineData("str.Tip.LF.Settings.Toggle", "are not kept")]
     [InlineData("str.Tip.IP.GenerateCT", "only a placeholder")]
     [InlineData("str.Tip.IF.CopyAaScript", "with neither")]
+    [InlineData("str.Tip.Con.CopyAaScript", "with neither")]
     [InlineData("str.Tip.Script.OpenCall", "there it follows the jump")]
     [InlineData("str.LF.Trace.Confirm.Message", "except the per-frame functions")]
     [InlineData("str.Tip.LF.Trace.Memory", "plus the snapshot buffer")]
