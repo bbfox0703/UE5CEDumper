@@ -29,6 +29,32 @@ builds ≤696 in
 
 -----
 
+## 2027-01-02 (build 3865) — Texts that did not match what the program does
+
+Found while writing the Wiki for build 3863, 17 places, and 7 more in the review of their fixes
+`[UI-TEXT-3863-2027-01-02]`. Nothing the program finds or writes has changed, except what is named here.
+
+- **A snapshot says when it left part of a container out.** It reads the first 256 places of each array, map or set; the
+  status line now says how many objects had elements past them. Only containers whose elements can hold a number the
+  snapshot keeps are counted, and an object is counted also when nothing in those first places was one. The pipe reply has
+  it as `arrays_capped`.
+- **Class Struct shows how many values a fixed array has**: `IntProperty[4]`. The filter finds it, and the **Size** header
+  says that the size is one value's.
+- **The address box names the reason** when it refuses an offset from another module (`other.dll+10`): only the game's own
+  module is known. It used to ask for the format that had been typed. The hint in the empty box names the game's module too.
+- **Interesting Funcs, batch Props**: a row marked partial no longer reads as one to try again. The function is longer than
+  the disassembler reads, and a second run stops at the same place. The **Props** window of one function says so as well.
+- **"DEADLINE HIT"** no longer says "retry to continue": a retry starts over.
+- A DLL too old to say its build number is described in one way, in the title bar and on the Pointers tab.
+- Tooltips now right or complete: Drill Depth, Props and batch Props, the export options, Reset All, both **SYM** buttons, Add
+  action records, the Coordinate Library push, the suggested proxy, Cancel in Value Search, auto-snapshot Retention; also the
+  caption over container matches in Instances, and the log line for a file the Recycle Bin did not take.
+
+Checked on DumperTest (Shipping, UE 5.4): with a cap of 1, 3, 16, 100, 255 and 256, every object that a capture without a
+cap shows to have more is marked `arrays_capped`. One more is marked at 1 and 3: its containers go past the cap and could
+hold numbers, and hold none. In the window, `CurveLinearColor` shows `StructProperty[4]` and `other.dll+10` gets the new
+message (seen on build 3864, which has the same code for both).
+
 ## 2027-01-02 (build 3863) — A field handed to a function that changes it counts as written
 
 - `Array_Add(self.List, x)` was a read of `List` in the **Props** list and in the list of functions that use a field, so a

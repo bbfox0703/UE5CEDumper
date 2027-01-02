@@ -42,10 +42,10 @@ grep for here.
 
 -----
 
-## 🐞 Found while writing the Wiki for build 3863, 2027-01-02 — texts that do not match what the program does `[UI-TEXT-3863-2027-01-02]` — OPEN
+## 🐞 Found while writing the Wiki for build 3863, 2027-01-02 — texts that do not match what the program does `[UI-TEXT-3863-2027-01-02]` — ✅ DONE, build 3865
 
 Each was checked against the code. None gives a wrong result; each says something that is not so, or leaves out what the
-user needs to know.
+user needs to know. All 17 are fixed, with tests that take the expected words from the code where the code has them.
 
 | # | Where | What is wrong |
 |---|---|---|
