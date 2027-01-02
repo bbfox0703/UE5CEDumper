@@ -28,6 +28,7 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
+| `[UI-TEXT-3863-2027-01-02]` | LOW | 17 places where a text and the program disagree, among them a snapshot that keeps 256 elements of a longer array without saying so. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye (not owned; last run on a free weekend) | todo |
 | `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe failed once under the full suite. Not the listing itself: it missed none of 4,485. | to fail again | todo |

@@ -42,6 +42,31 @@ grep for here.
 
 -----
 
+## 🐞 Found while writing the Wiki for build 3863, 2027-01-02 — texts that do not match what the program does `[UI-TEXT-3863-2027-01-02]` — OPEN
+
+Each was checked against the code. None gives a wrong result; each says something that is not so, or leaves out what the
+user needs to know.
+
+| # | Where | What is wrong |
+|---|---|---|
+| 1 | Drill Depth tooltip | Says 5-6 is deep; the slider goes to 8. |
+| 2 | Live Walker and Instances address box | Another module's `module.exe+offset` is refused as "expected hex ... or module.exe+RVA", the form that was typed. |
+| 3 | Interesting Funcs **Props** and batch Props tooltips | Promise an exact scan for every Blueprint function; the dialog itself says when one is not. |
+| 4 | Export options tooltip (Live Walker) | Names 5 of the menu's options. |
+| 5 | **Reset All** tooltip (Pointers) | Does not say that every game's version override and invoke timeout go too. |
+| 6 | DLL build unknown | Two wordings, one in the title bar and one on the Pointers tab. |
+| 7 | GObjects / GNames **SYM** tooltips | Do not say when nothing is pushed: an AOB that no longer matches, or one AOBMaker warns about. |
+| 8 | **Add action records**, Coordinate Library push | Also add a reminder record; the tooltips do not say so. |
+| 9 | Suggested proxy tooltips | Do not say that the last pick is not used when two listed games have one name. |
+| 10 | Delete checked (leftover proxies) | A file too big for the Recycle Bin is logged as "refused or no Recycle Bin". |
+| 11 | Value Search **Cancel** tooltip | Says every scan stops; a Next Scan runs to its end and shows its result. |
+| 12 | Interesting Funcs batch **Props**, "partial" | Reads as "try again"; the disassembler's budget stops at the same place each time. |
+| 13 | Instances container caption | Says TArray; it lists maps and sets too. |
+| 14 | "DEADLINE HIT, retry to continue" | A second run starts over. |
+| 15 | Class Struct | A fixed array (`int32 Slots[4]`) looks like one value. |
+| 16 | Auto-snapshot Retention tooltip | FixedCount is not "exactly N times": an unusable capture is not counted, and three in a row stop it. |
+| 17 | Snapshot | Only the first 256 elements of an array, map or set are kept, and nothing says when one was longer. |
+
 ## 📋 Open-work census 2026-10-28 (build 3661) `[OPEN-CENSUS-2026-10-28]` — the detail of its items; the index is open-items.md
 
 > ▶ **The one list of open work is [open-items.md](open-items.md)** (2026-12-29): one line per item of this whole file
