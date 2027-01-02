@@ -138,6 +138,25 @@ public class InstanceFinderViewModelTests
     /// latest op owns the flag"), so unless the lookup clears it, the indeterminate
     /// ProgressBar animates for the rest of the session with nothing in flight.
     /// </summary>
+    /// <summary>[UI-TEXT-3863-2027-01-02] Both address boxes give the reason, not the format that was typed.</summary>
+    [Fact]
+    public async Task Both_address_boxes_say_which_module_they_cannot_resolve()
+    {
+        var engine = new EngineState { ModuleName = "Game.exe", CeModuleName = "Game.exe", ModuleBase = "0x7FF700000000" };
+        var expected = Res.Format("str.Address.OtherModule", "UE5Dumper.dll", "Game.exe");
+
+        var finder = new InstanceFinderViewModel(new StubDumpService(), new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        finder.SetEngineState(engine);
+        finder.LookupAddress = "UE5Dumper.dll+10";
+        await finder.LookupAddressCommand.ExecuteAsync(null);
+        Assert.Equal(expected, finder.LookupStatusText);
+
+        var walker = new LiveWalkerViewModel(new StubDumpService(), new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        walker.SetEngineState(engine);
+        await walker.NavigateToAddressCommand.ExecuteAsync("UE5Dumper.dll+10");
+        Assert.Equal(expected, walker.StatusText);
+    }
+
     [Fact]
     public async Task LookupAddress_releases_the_search_spinner_it_supersedes()
     {

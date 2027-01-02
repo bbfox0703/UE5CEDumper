@@ -74,7 +74,7 @@ public partial class ClassStructViewModel : ViewModelBase
         foreach (var f in _allFields)
         {
             if (terms.Length == 0
-                || ObjectTreeFilter.MatchesAllTerms(terms, f.Name, f.TypeName))
+                || ObjectTreeFilter.MatchesAllTerms(terms, f.Name, f.TypeText))
             {
                 rows.Add(f);
             }

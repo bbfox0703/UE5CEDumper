@@ -208,6 +208,21 @@ public static class AddressHelper
         return true;
     }
 
+    /// <summary>Why <see cref="TryNormalizeAddress"/> refused <paramref name="input"/>, for the user: an offset from
+    /// another module is a well-formed address this app cannot resolve, not a malformed one.</summary>
+    public static string RefusalText(string input, params string?[] gameModules)
+    {
+        var s = input.Trim().Trim('"');
+        var plus = s.LastIndexOf('+');
+        var module = plus > 0 ? s[..plus].Trim().Trim('"') : "";
+        var game = gameModules.FirstOrDefault(m => !string.IsNullOrEmpty(m));
+        return game != null && module.Any(char.IsLetter) && !IsAllHex(StripHexPrefix(module))
+               && IsAllHex(StripHexPrefix(s[(plus + 1)..].Trim()))
+               && !gameModules.Any(m => string.Equals(m, module, StringComparison.OrdinalIgnoreCase))
+            ? Res.Format("str.Address.OtherModule", module, game)
+            : Res.Get("str.Address.Invalid");
+    }
+
     /// <summary>Drop a leading "0x"/"0X". Anchored, unlike the <c>Replace("0x", "")</c>
     /// the display branches use — equivalent for well-formed hex ('x' is not a hex
     /// digit, so it can only appear at the front), but this one is also correct for the

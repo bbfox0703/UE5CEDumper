@@ -379,9 +379,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
             }
             if (OnPanel()) StatusText = $"Props done: {withFields}/{targets.Count} use class fields"
                        + (cached > 0 ? $" ({cached} cached)." : ".")
-                       + PartialResultNotice.BatchPartialClause(
-                             budgetTruncated, targets.Count,
-                             cause: "hit the disassembler's instruction budget")
+                       + PartialResultNotice.BatchBudgetClause(budgetTruncated, targets.Count)
                        + PartialResultNotice.BatchNotAnalysedClause(notAnalysed, targets.Count);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

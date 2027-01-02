@@ -67,7 +67,7 @@ public static class PartialResultNotice
     /// Clause for a time-budgeted scan that ran out of budget. Not prefixed with spaces:
     /// it is embedded inside a bracketed suffix by <see cref="ScanSuffix"/>.
     /// </summary>
-    public const string DeadlineClause = "⚠ DEADLINE HIT, this scan is partial; retry to continue";
+    public const string DeadlineClause = "⚠ DEADLINE HIT, this scan is partial; a retry starts over";
 
     /// <summary>
     /// Marker for a grid CELL, which has no room for a sentence. Appended to the cell's
@@ -89,23 +89,29 @@ public static class PartialResultNotice
     /// </summary>
     /// <param name="unit">What is being counted, singular: the thing the loop scans once per, such as a row or a
     /// class. A loop whose one scan of a class serves many rows counts classes, not rows.</param>
-    /// <param name="cause">What truncated them, as it reads in "N rows {cause} and are
-    /// marked partial". Defaults to the scan deadline. A caller truncated by something
-    /// else (the disassembler's instruction budget) passes its own: the deadline wording
-    /// would name the wrong cause, which this class's own rule ("name the CAUSE before
-    /// the consequence") exists to prevent.</param>
     /// <param name="units">The plural of <paramref name="unit"/>, whole; null = unit + "s", right for "row" and
     /// "function". [PARTIAL-UNIT-PLURAL] Whole, because a plural built from fragments ("{unit}(s)", "{unit}s")
     /// misspells "class", and a whole word per number is also the only shape a translation can take.</param>
     public static string BatchPartialClause(int partialUnits, int totalUnits, string unit = "row",
-                                            string cause = "hit the scan deadline", string? units = null)
+                                            string? units = null)
     {
         if (partialUnits <= 0) return "";
         var plural = units ?? unit + "s";
         var those = partialUnits == 1 ? "that " + unit : "those " + plural;
-        return $" ⚠ {partialUnits:N0} of {totalUnits:N0} {(totalUnits == 1 ? unit : plural)} {cause} and "
+        return $" ⚠ {partialUnits:N0} of {totalUnits:N0} {(totalUnits == 1 ? unit : plural)} hit the scan deadline and "
              + $"{(partialUnits == 1 ? "is" : "are")} marked partial — a 0 on {those} means \"not found YET\", not \"none\".";
     }
+
+    /// <summary>
+    /// [UI-TEXT-3863-2027-01-02] Roll-up clause for a batch in which <paramref name="partial"/> functions ran past what
+    /// the disassembler reads of one. That is a count of instructions, not a time: a re-run stops at the same one, so
+    /// <see cref="BatchPartialClause"/>'s "not found YET" would send the user round again. Empty when none did.
+    /// </summary>
+    public static string BatchBudgetClause(int partial, int total)
+        => partial <= 0 ? ""
+         : $" ⚠ {partial:N0} of {total:N0} {(total == 1 ? "function" : "functions")} hit the disassembler's instruction "
+           + $"budget and {(partial == 1 ? "is" : "are")} marked partial — fields may be missing there, a 0 is not "
+           + "\"none\", and running it again stops at the same place.";
 
     /// <summary>
     /// [W3-XREF-CAP] Roll-up clause for a batch in which <paramref name="cappedUnits"/> units hit the result cap.

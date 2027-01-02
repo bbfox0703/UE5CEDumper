@@ -114,13 +114,17 @@
                             SortMemberPath="Name"
                             Width="200"/>
         <DataGridTextColumn Header="{StaticResource str.ClassStruct.Type}"
-                            Binding="{Binding TypeName}"
+                            Binding="{Binding TypeText}"
                             SortMemberPath="TypeName"
                             Width="180"/>
-        <DataGridTextColumn Header="{StaticResource str.ClassStruct.Size}"
-                            Binding="{Binding Size}"
+        <DataGridTextColumn Binding="{Binding Size}"
                             SortMemberPath="Size"
-                            Width="60"/>
+                            Width="60">
+          <DataGridTextColumn.Header>
+            <TextBlock Text="{StaticResource str.ClassStruct.Size}"
+                       ToolTip.Tip="{StaticResource str.Tip.ClassStruct.Size}"/>
+          </DataGridTextColumn.Header>
+        </DataGridTextColumn>
         <DataGridTextColumn Header="{StaticResource str.ClassStruct.Col.Address}"
                             Binding="{Binding Address}"
                             SortMemberPath="Address"

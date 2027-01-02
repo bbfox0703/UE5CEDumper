@@ -47,7 +47,7 @@ public class PointerPanelBuildWarningTests
         Assert.True(vm.BuildVersionUnknown);
         Assert.True(vm.ShowGlobalBuildWarning);
         Assert.False(vm.BuildVersionMismatch);
-        Assert.Contains("pre-dates", vm.GlobalBuildWarningText);
+        Assert.Equal(UE5DumpUI.Core.Res.Get("str.System.BuildUnknown"), vm.GlobalBuildWarningText);   // what the Pointers tab shows
     }
 
     [Fact]

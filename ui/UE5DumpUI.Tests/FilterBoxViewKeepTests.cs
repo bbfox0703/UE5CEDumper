@@ -284,6 +284,32 @@ public class FilterBoxViewKeepTests
                        "floa", "float", "health");
     }
 
+    private sealed class FixedArrayDump : StubDumpService
+    {
+        public override Task<ClassInfoModel> WalkClassAsync(string addr, CancellationToken ct = default)
+            => Task.FromResult(new ClassInfoModel
+            {
+                Name = "Bag",
+                Fields = new List<FieldInfoModel>
+                {
+                    new() { Name = "Slots", TypeName = "IntProperty", Address = "0xAAA0", Size = 4, ArrayDim = 12 },
+                    new() { Name = "Gold",  TypeName = "IntProperty", Address = "0xAAD0", Size = 4 },
+                },
+            });
+    }
+
+    /// <summary>[UI-TEXT-3863-2027-01-02] A fixed array is not one value: its type carries the count, and the filter
+    /// finds what the column shows.</summary>
+    [Fact]
+    public async Task ClassStruct_shows_and_finds_a_fixed_arrays_count()
+    {
+        var vm = new ClassStructViewModel(new FixedArrayDump(), new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        await vm.LoadClassCommand.ExecuteAsync("0x1000");
+        Assert.Equal(new[] { "IntProperty[12]", "IntProperty" }, vm.Fields.Select(f => f.TypeText));
+        vm.FieldFilter = "int [12]";
+        Assert.Equal("Slots", Assert.Single(vm.Fields).Name);
+    }
+
     private static async Task<Box> GameClassFilterBox()
     {
         var dump = new LoadableDump();

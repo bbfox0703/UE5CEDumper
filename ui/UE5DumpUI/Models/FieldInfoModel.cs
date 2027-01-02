@@ -61,4 +61,7 @@ public sealed class FieldInfoModel
     // Reflection / layout metadata (feed the auto-detect scorer)
     public ulong PropertyFlags { get; init; }            // CPF_* flags (SaveGame/BlueprintVisible/Net/Transient/EditConst/...); 0 when absent
     public int ArrayDim { get; init; } = 1;              // Static C-array dim (Type Foo[N]); 1 = scalar. Full footprint = Size * ArrayDim.
+    /// <summary>The type as Class Struct shows it: a fixed array with its count, as Dump Explorer writes it.</summary>
+    public string TypeText => ArrayDim > 1
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{TypeName}[{ArrayDim}]") : TypeName;
 }

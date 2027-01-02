@@ -39,11 +39,10 @@ public partial class ValueSearchViewModel : ViewModelBase
     private readonly IDumpService _dump;
     private readonly ILoggingService _log;
 
-    /// <summary>Cancels the in-flight First/Next scan. Cancelling abandons
-    /// the UI-side wait immediately; the DLL self-terminates the scan at its
-    /// own deadline (usually sub-second) and the orphaned response is
-    /// discarded. (The single synchronous pipe can't interrupt a scan
-    /// mid-flight without disconnecting — see Cancel.h / Fern monitor.)</summary>
+    /// <summary>Cancels the in-flight First/Next scan. For a First Scan that abandons the UI-side wait: the DLL ends the
+    /// scan at its own deadline and the orphaned response is discarded. A Next Scan changes the session it refines, so
+    /// what the DLL made of it is read and shown. (The single synchronous pipe can't interrupt a scan mid-flight
+    /// without disconnecting — see Cancel.h / Fern monitor.)</summary>
     private System.Threading.CancellationTokenSource? _scanCts;
 
     // ------------------------------------------------------------------
@@ -1196,8 +1195,7 @@ public partial class ValueSearchViewModel : ViewModelBase
         ErrorMessage = "";
     }
 
-    /// <summary>Cancel an in-flight First/Next scan. The UI stops waiting
-    /// immediately; the DLL self-terminates the scan at its deadline.</summary>
+    /// <summary>Cancel an in-flight First/Next scan; see <see cref="_scanCts"/> for what each then does.</summary>
     [RelayCommand]
     private void CancelScan() => _scanCts?.Cancel();
 

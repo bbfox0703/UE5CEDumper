@@ -267,7 +267,7 @@ public partial class PointerPanelViewModel : ViewModelBase
         BuildVersionMismatch
             ? $"⚠ DLL build {DllBuildNumber} ≠ UI {UiBuildNumber} — stale, redeploy (close game first)"
         : BuildVersionUnknown
-            ? "⚠ DLL pre-dates the build probe — assume stale, redeploy"
+            ? Res.Get("str.System.BuildUnknown")
         : "";
 
     // --- FUObjectItem layout (UE5.7+ packed-mode awareness) ---

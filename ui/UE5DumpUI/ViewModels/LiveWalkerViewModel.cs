@@ -3600,7 +3600,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (result.Scan is { } cs && cs.ObjectsTotal > 0)
             {
                 scanSuffix = cs.DeadlineHit
-                    ? $"  [scanned {cs.ObjectsScanned}/{cs.ObjectsTotal} in {cs.DurationMs}ms — DEADLINE HIT, retry to continue]"
+                    ? $"  [scanned {cs.ObjectsScanned}/{cs.ObjectsTotal} in {cs.DurationMs}ms — {PartialResultNotice.DeadlineClause}]"
                     : $"  [scanned {cs.ObjectsScanned}/{cs.ObjectsTotal} in {cs.DurationMs}ms]";
             }
 
@@ -3764,7 +3764,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (!AddressHelper.TryNormalizeAddress(addr, _engineState?.ModuleBase, out var normalizedAddr,
                     _engineState?.ModuleName, _engineState?.CeModuleName))
             {
-                StatusText = "Invalid address — expected hex (e.g. 0x7FF... or module.exe+RVA)";
+                StatusText = AddressHelper.RefusalText(addr, _engineState?.ModuleName, _engineState?.CeModuleName);
                 ReleaseLeftoverGrid(reRoot);
                 return;
             }

@@ -386,6 +386,30 @@ public class PartialResultNoticeTests
         Assert.Contains("its \"n/a\" is not a 0", one, StringComparison.Ordinal);
     }
 
+    /// <summary>[UI-TEXT-3863-2027-01-02] The disassembler's budget is a count of instructions: the same function
+    /// stops at the same one, so neither "yet" nor "again" may be promised.</summary>
+    [Fact]
+    public void BatchBudgetClause_SaysThatARerunStopsAtTheSamePlace()
+    {
+        var many = PartialResultNotice.BatchBudgetClause(2, 9);
+        Assert.Contains("2 of 9 functions hit the disassembler's instruction budget and are marked partial", many,
+            StringComparison.Ordinal);
+        Assert.Contains("stops at the same place", many, StringComparison.Ordinal);
+        Assert.DoesNotContain("YET", many, StringComparison.Ordinal);
+        var one = PartialResultNotice.BatchBudgetClause(1, 1);
+        Assert.Contains("1 of 1 function hit", one, StringComparison.Ordinal);
+        Assert.Contains("is marked partial", one, StringComparison.Ordinal);
+        Assert.Equal("", PartialResultNotice.BatchBudgetClause(0, 9));
+    }
+
+    /// <summary>A reference scan that ran out of time keeps nothing of where it was.</summary>
+    [Fact]
+    public void DeadlineClause_DoesNotPromiseToContinue()
+    {
+        Assert.DoesNotContain("continue", PartialResultNotice.DeadlineClause, StringComparison.Ordinal);
+        Assert.Contains("starts over", PartialResultNotice.DeadlineClause, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void BatchPartialClause_is_silent_when_nothing_was_partial()
         => Assert.Equal("", PartialResultNotice.BatchPartialClause(0, 40));

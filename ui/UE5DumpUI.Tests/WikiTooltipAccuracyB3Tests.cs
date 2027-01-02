@@ -304,6 +304,64 @@ public class WikiTooltipAccuracyB3Tests
         }
     }
 
+    // ── [UI-TEXT-3863-2027-01-02] ─────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Drill_depth_tip_reaches_as_far_as_its_slider()
+    {
+        var slider = Regex.Match(File.ReadAllText(Repo("ui/UE5DumpUI/Views/MainWindow.axaml")),
+            @"<Slider Value=""\{Binding CsxDrilldownDepth\}""\s+Minimum=""0"" Maximum=""(\d+)""");
+        Assert.True(slider.Success, "the drill depth slider was not found");
+        Assert.Contains($"5-{slider.Groups[1].Value} deep", EnString("str.Tip.CsxDepth"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_export_option_has_the_tooltip_the_menu_button_sends_the_user_to()
+    {
+        var panel = File.ReadAllText(Repo("ui/UE5DumpUI/Views/LiveWalkerPanel.axaml"));
+        int from = panel.IndexOf("{StaticResource str.Tip.LiveWalker.ExportOptions}", StringComparison.Ordinal);
+        Assert.True(from > 0);
+        var menu = panel[from..panel.IndexOf("</MenuFlyout>", from, StringComparison.Ordinal)];
+        var items = Regex.Matches(menu, @"<MenuItem .*?/>", RegexOptions.Singleline);
+        Assert.NotEmpty(items);
+        Assert.All(items, i => Assert.Contains("ToolTip.Tip=", i.Value, StringComparison.Ordinal));
+        Assert.Contains("own tooltip", EnString("str.Tip.LiveWalker.ExportOptions"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // what each says, in the words that carry the fact
+    [InlineData("str.Tip.IF.Props", "not decoded to its end")]
+    [InlineData("str.Tip.IF.BatchProps", "not decoded to its end")]
+    [InlineData("str.Tip.IF.BatchProps", "stops at the same place")]
+    [InlineData("str.Tip.Pointers.ResetAllCache", "version override and invoke timeout")]
+    [InlineData("str.Pointers.RegisterGObjectsSymbolTip", "Nothing is pushed")]
+    [InlineData("str.Pointers.RegisterGObjectsSymbolTip", "warns about it")]
+    [InlineData("str.Pointers.RegisterGNamesSymbolTip", "Nothing is pushed")]
+    [InlineData("str.Pointers.RegisterGNamesSymbolTip", "warns about it")]
+    [InlineData("str.Tip.TP.AddActions", "reminder record")]
+    [InlineData("str.Tip.TP.LibExportLua", "reminder record")]
+    [InlineData("str.Tip.ProxyDeploy.ColSuggested", "same name")]
+    [InlineData("str.Tip.ProxyDeploy.SuggestToggle", "same name")]
+    [InlineData("str.InstanceFinder.ContainerMatches", "array, map or set")]
+    public void A_text_says_what_the_program_does(string key, string words)
+        => Assert.Contains(words, EnString(key), StringComparison.Ordinal);
+
+    [Fact]
+    public void Value_Search_Cancel_tip_says_a_Next_Scan_is_finished()
+    {
+        var tip = EnString("str.Tip.VS.Cancel");
+        Assert.Contains($"A {EnString("str.VS.NextScan")} cannot be stopped", tip, StringComparison.Ordinal);
+        Assert.Contains(EnString("str.VS.FirstScan"), tip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Auto_snapshot_retention_tip_says_when_FixedCount_stops()
+    {
+        var tip = EnString("str.Tip.Snapshot.Auto.Retention");
+        Assert.Contains($"{AutoSnapshotPlanner.MaxUnusableInARow} unusable captures in a row", tip, StringComparison.Ordinal);
+        Assert.DoesNotContain("exactly N times", tip, StringComparison.Ordinal);
+    }
+
     private static IEnumerable<(string Key, string Value)> AllStrings()
     {
         var axaml = File.ReadAllText(Repo("ui/UE5DumpUI/Resources/Strings/en.axaml"));

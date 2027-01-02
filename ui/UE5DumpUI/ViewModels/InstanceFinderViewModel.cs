@@ -628,7 +628,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             if (!AddressHelper.TryNormalizeAddress(LookupAddress, _engineState?.ModuleBase, out var addrStr,
                     _engineState?.ModuleName, _engineState?.CeModuleName))
             {
-                LookupStatusText = "Invalid address — expected hex (e.g. 0x7FF... or module.exe+RVA)";
+                LookupStatusText = AddressHelper.RefusalText(LookupAddress, _engineState?.ModuleName, _engineState?.CeModuleName);
                 SelectedInstance = null;   // detach before clearing the bound collection
                 Instances.Clear();
                 _allInstances.Clear();

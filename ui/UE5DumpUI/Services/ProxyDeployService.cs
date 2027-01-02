@@ -1956,7 +1956,8 @@ public sealed class ProxyDeployService : IProxyDeployService
                     else
                     {
                         failed.Add(fi.Name);
-                        _log.Warn("ProxyDeploy", $"Could not recycle {file} (refused or no Recycle Bin)");
+                        _log.Warn("ProxyDeploy", $"Could not recycle {file}: Windows refused it, the drive has no Recycle Bin, "
+                            + "or the file is larger than that bin takes");
                     }
                 }
                 catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020)

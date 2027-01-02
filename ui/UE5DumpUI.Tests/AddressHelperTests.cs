@@ -144,6 +144,23 @@ public class AddressHelperTests
         Assert.Equal("0xABCD0010", at);
     }
 
+    /// <summary>[UI-TEXT-3863-2027-01-02]</summary>
+    [Theory]
+    [InlineData("UE5Dumper.dll+10", "UE5Dumper.dll")]
+    [InlineData("\"My Plugin.dll\"+0x10", "My Plugin.dll")]
+    [InlineData("UE5Dumper.dll+zz", null)]       // no offset: malformed whatever the module
+    [InlineData("0xajsd;jald", null)]
+    [InlineData("Game.exe+zz", null)]
+    [InlineData("12345678901234567+10", null)]   // digits, so an address, and too long for one
+    [InlineData("", null)]
+    public void A_refusal_names_the_other_module_when_that_is_the_reason(string input, string? module)
+    {
+        Assert.False(AddressHelper.TryNormalizeAddress(input, "0x7FF700000000", out _, "Game.exe", "Game.exe"));
+        var text = AddressHelper.RefusalText(input, "Game.exe", "Game.exe");
+        Assert.Equal(module == null ? Res.Get("str.Address.Invalid") : Res.Format("str.Address.OtherModule", module, "Game.exe"), text);
+        Assert.Equal(Res.Get("str.Address.Invalid"), AddressHelper.RefusalText(input, "", null));   // no name to offer
+    }
+
     [Fact]
     public void An_address_of_digits_alone_takes_an_offset_too()
     {
