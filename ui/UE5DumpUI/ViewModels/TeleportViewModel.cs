@@ -987,7 +987,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// (negative = backward).</summary>
     [ObservableProperty] private double _relativeDistance = 100.0;
     /// <summary>True = move on the ground plane (Yaw only, keep Z); false = full
-    /// 3D forward (follow pitch — fly / noclip feel).</summary>
+    /// 3D forward of the pawn actor, its pitch included.</summary>
     [ObservableProperty] private bool _relativeHorizontal = true;
 
     // ── Teleport to explicit coordinates (force, no map check) ─────────
@@ -5283,11 +5283,11 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
         // Say so up front when Apply can only be refused.
         if (_coordStore != null && _activeCoordKey.Length == 0)
-            sb.Append("\nApply is unavailable: ").Append(_coordUnusableModule.Length > 0
+            sb.Append("\n\"Apply import\" is unavailable: ").Append(_coordUnusableModule.Length > 0
                 ? "the coordinate library cannot be used for this game -- see the status line."
                 : "connect to a game first -- entries are kept per game.");
         else
-            sb.Append("\nPress Apply to commit (a .preimport.bak is written first).");
+            sb.Append("\nPress \"Apply import\" to commit (a .preimport.bak is written first).");
         CoordImportPreview = sb.ToString();
         OnPropertyChanged(nameof(HasPendingCoordImport));
     }

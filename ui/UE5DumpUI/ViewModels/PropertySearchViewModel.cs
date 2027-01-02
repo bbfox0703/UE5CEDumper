@@ -58,8 +58,8 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty] private bool _deepSearch;
 
-    /// <summary>Configurable result cap. The class walk is always exhaustive; this only
-    /// bounds the returned list. Clamped 100..50000 by the NumericUpDown and again DLL-side.
+    /// <summary>Configurable result cap. The DLL's class walk ends when the list is this
+    /// long, so later classes are not looked at. Clamped 100..50000 by the NumericUpDown and again DLL-side.
     ///
     /// <para>[PROPSEARCHCAP-2026-08-19] The user's lever over the cap. The wire default of
     /// 200 is very low for a query like <c>Health</c> on a real game, so a wanted field can

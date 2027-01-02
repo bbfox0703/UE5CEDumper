@@ -1099,24 +1099,27 @@ public partial class LiveFuncsViewModel : ViewModelBase
 
     /// <summary>[LIVEFUNCS-STEP2] What a traced Start's status says it records: inside ticked functions (by name or by
     /// address), and outside them the chosen calls when <paramref name="armed"/>, the Start reply's trace, holds a
-    /// ring for parameters or a stack; only the chosen calls; or every call. Each takes the MB and
+    /// ring for parameters or a stack; only the chosen calls; or every call, but for the per-frame functions
+    /// <paramref name="armed"/> says were left out. Each takes the MB and
     /// <see cref="TraceStartCount"/>.</summary>
     internal static string TraceStartKey(TraceStartOptions trace, TraceInfo? armed = null)
         => trace.Ticked.Count > 0 || trace.TickedNames.Count > 0
              ? (armed?.Snap != null || armed?.Stack != null
                     ? "str.LF.Trace.RecordingTickedChosen" : "str.LF.Trace.RecordingTicked")
          : trace.Snapshots != null ? "str.LF.Trace.RecordingSnapOnly"
+         : armed is { Excluded: > 0 } ? "str.LF.Trace.RecordingAllButPerFrame"
          : "str.LF.Trace.RecordingAll";
 
     /// <summary>[LIVEFUNCS-STEP3] The count <see cref="TraceStartKey"/>'s sentence takes: the ticked functions the trace
-    /// runs inside, else the functions whose calls it records -- each once, whatever it was chosen for.</summary>
-    internal static int TraceStartCount(TraceStartOptions trace)
+    /// runs inside, else the functions whose calls it records -- each once, whatever it was chosen for -- else the
+    /// functions it leaves out.</summary>
+    internal static int TraceStartCount(TraceStartOptions trace, TraceInfo? armed = null)
         => trace.TickedNames.Count > 0 ? trace.TickedNames.Count
          : trace.Ticked.Count > 0 ? trace.Ticked.Count
          : trace.Snapshots is { } s
              ? s.Funcs.Concat(s.Stacks?.Funcs ?? Array.Empty<NamedFunction>())
                       .Select(f => $"{f.ClassName}::{f.FuncName}").Distinct(StringComparer.Ordinal).Count()
-         : 0;
+         : armed?.Excluded ?? 0;
 
     /// <summary>[LIVEFUNCS-STEP2] The followed names the last Stop found never called: "not called", never "not loaded"
     /// -- the DLL sees calls, not loads. Shown here and in the Call Trace tab's copy.</summary>
@@ -1305,7 +1308,7 @@ public partial class LiveFuncsViewModel : ViewModelBase
             if (trace != null && start.HookActive)
             {
                 StatusText += " " + (start.Trace == null ? StringLookup("str.LF.Trace.NotArmed")
-                    : Say(TraceStartKey(trace, start.Trace), TraceBufferMb, TraceStartCount(trace)));
+                    : Say(TraceStartKey(trace, start.Trace), TraceBufferMb, TraceStartCount(trace, start.Trace)));
                 // A stacks-only Start sends the snapshots object too; the parameter sentence is for parameters asked.
                 if (trace.Snapshots is { Funcs.Count: > 0 })
                 {

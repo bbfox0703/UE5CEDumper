@@ -540,6 +540,12 @@ public class LiveFuncsSnapshotTests
         Assert.Equal("str.LF.Trace.RecordingSnapOnly",
                      LiveFuncsViewModel.TraceStartKey(new TraceStartOptions { Snapshots = new SnapshotStartOptions() }));
         Assert.Equal("str.LF.Trace.RecordingAll", LiveFuncsViewModel.TraceStartKey(new TraceStartOptions()));
+
+        // [UI-TEXT-3865-2027-01-02] Not every call: the DLL leaves out the per-frame functions of the last recording.
+        var less = new TraceInfo { Excluded = 4 };
+        Assert.Equal("str.LF.Trace.RecordingAllButPerFrame", LiveFuncsViewModel.TraceStartKey(new TraceStartOptions(), less));
+        Assert.Equal(4, LiveFuncsViewModel.TraceStartCount(new TraceStartOptions(), less));
+        Assert.Equal("str.LF.Trace.RecordingAll", LiveFuncsViewModel.TraceStartKey(new TraceStartOptions(), new TraceInfo()));
     }
 
     [Fact]

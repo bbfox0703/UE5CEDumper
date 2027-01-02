@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using UE5DumpUI.Models;
 using UE5DumpUI.Services;
 using Xunit;
 
@@ -368,6 +369,123 @@ public class WikiTooltipAccuracyB3Tests
         var tip = EnString("str.Tip.Snapshot.Auto.Retention");
         Assert.Contains($"{AutoSnapshotPlanner.MaxUnusableInARow} unusable captures in a row", tip, StringComparison.Ordinal);
         Assert.DoesNotContain("exactly N times", tip, StringComparison.Ordinal);
+    }
+
+    // ── [UI-TEXT-3865-2027-01-02] ─────────────────────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("str.Tip.TP.FlyPreset", "Turn with the mouse or gamepad")]
+    [InlineData("str.TP.FlyHint", "stay level")]
+    [InlineData("str.Tip.TP.RelHoriz", "the actor's own forward vector")]
+    [InlineData("str.TP.SeeThroughHint", "within 5 minutes")]
+    [InlineData("str.TP.SeeThroughHint", "as many objects as Pierce depth says")]
+    [InlineData("str.TP.GmHint", "send it to Cheat Engine with +CE")]
+    [InlineData("str.Tip.TP.MsLocate", "send it to Cheat Engine")]
+    [InlineData("str.Tip.TP.LocateSpeed", "send them to Cheat Engine")]
+    [InlineData("str.TP.CursorForceHint", "earlier input mode is not restored")]
+    [InlineData("str.Tip.TP.CursorOn", "game-and-UI input mode")]
+    [InlineData("str.Tip.TP.CursorOff", "game-only input mode")]
+    [InlineData("str.Tip.TP.TrainerExport", "not the sliders'")]
+    [InlineData("str.Tip.InstanceFinder.LocateGWorld", "open the instance in Live Walker")]
+    [InlineData("str.Tip.InstanceFinder.LocateGameEngine", "open the instance in Live Walker")]
+    [InlineData("str.Tip.LiveWalker.ExcludeSysComponents", "Array elements are not filtered")]
+    [InlineData("str.Tip.LiveWalker.ExcludeSysComponents", "keeps only its Key")]
+    [InlineData("str.Tip.LiveWalker.CeAA", "otherwise it is copied to the clipboard")]
+    [InlineData("str.Tip.InstanceFinder.ExportCE", "its current address")]
+    [InlineData("str.Tip.FindEntries", "Every search starts from the Find entry")]
+    [InlineData("str.Tip.PropertySearch.MaxResults", "The search stops when it reaches this many rows")]
+    [InlineData("str.Tip.VS.MaxResults", "their first 256 elements")]
+    [InlineData("str.Tip.VS.DataType", "the first 256 elements")]
+    [InlineData("str.Tip.Snapshot.NativeC", "the row still joins")]
+    [InlineData("str.Tip.Group.MatchedOffline", "may be unrelated to each other")]
+    [InlineData("str.Snapshot.Auto.Hint", "Switch it off to stop it")]
+    [InlineData("str.Tip.PropertySearch.GameOnly", "Applies to the next Search")]
+    [InlineData("str.Tip.GameClassFilter.GameOnly", "Applies to the next Load")]
+    [InlineData("str.Tip.Con.GameOnly", "press Load again")]
+    [InlineData("str.Tip.ClassFilter.AutoDetect", "CharacterMovementComponent")]
+    [InlineData("str.Spc.Group.Intro", "Tick the snapshots below")]
+    [InlineData("str.Tip.Con.DbgCam.State", "OriginalControllerRef")]
+    [InlineData("str.Tip.PropertySearch.ForcedCapped", "often, but not always")]
+    [InlineData("str.LF.PerFrame.BaselineMismatch", "cannot be compared")]
+    [InlineData("str.Tip.LF.Settings.Toggle", "are not kept")]
+    [InlineData("str.Tip.IP.GenerateCT", "only a placeholder")]
+    [InlineData("str.Tip.IF.CopyAaScript", "with neither")]
+    [InlineData("str.Tip.Script.OpenCall", "there it follows the jump")]
+    [InlineData("str.LF.Trace.Confirm.Message", "except the per-frame functions")]
+    [InlineData("str.Tip.LF.Trace.Memory", "plus the snapshot buffer")]
+    [InlineData("str.Tip.CT.ExportParamsCsv", "its raw bytes as hex")]
+    [InlineData("str.Pointers.VersionTooOld", "then restart the game")]
+    [InlineData("str.Pointers.EnginePreUE4", "then restart the game")]
+    [InlineData("str.Pointers.TestScan.Result", "the pointers were not checked")]
+    [InlineData("str.System.Diag.RefreshTip", "dispatch table below")]
+    public void A_text_says_what_the_program_does_3865(string key, string words)
+        => Assert.Contains(words, EnString(key), StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("str.Tip.TP.FlyPreset", "Q/E")]
+    [InlineData("str.Tip.TP.FlyPreset", "Ins/Del")]
+    [InlineData("str.TP.FlyHint", "fly where the camera looks")]
+    [InlineData("str.TP.SeeThroughHint", "one nearest occluder")]
+    [InlineData("str.TP.GmHint", "freeze the health value in Value Search")]
+    [InlineData("str.Tip.TP.LibExportLuaNoDll", "button on its left")]
+    [InlineData("str.Tip.InstanceFinder.LocateGWorld", "stops at the parent")]
+    [InlineData("str.Tip.InstanceFinder.LocateGameEngine", "stops at the parent")]
+    [InlineData("str.Tip.InstanceFinder.ExportCE", "CE XML pointer chain")]
+    [InlineData("str.Tip.FindEntries", "for the next one")]
+    [InlineData("str.Tip.PropertySearch.MaxResults", "always exhaustive")]
+    [InlineData("str.Tip.VS.MaxResults", "there is no per-array cap")]
+    [InlineData("str.Tip.VS.DataType", "FTransform")]
+    [InlineData("str.Tip.Snapshot.NativeC", "simply won't join")]
+    [InlineData("str.Tip.Group.MatchedOffline", "preferring")]
+    [InlineData("str.Tip.ClassFilter.AutoDetect", "never your gameplay classes")]
+    [InlineData("str.LF.PerFrame.BaselineMismatch", "read as NEW")]
+    [InlineData("str.Pointers.TestScan.Result", "already found")]
+    public void A_text_no_longer_says_what_is_not_so(string key, string words)
+        => Assert.DoesNotContain(words, EnString(key), StringComparison.Ordinal);
+
+    [Fact]
+    public void Fly_preset_tip_names_the_keys_the_presets_name()
+    {
+        var presets = Regex.Match(File.ReadAllText(Repo(TeleportVm)), @"FlyPresets \{ get; \} = new\[\]\s*\{(.*?)\};", RegexOptions.Singleline);
+        Assert.True(presets.Success, "FlyPresets was not found");
+        var tip = EnString("str.Tip.TP.FlyPreset");
+        foreach (var keys in new[] { "8/4/2/6 move", "Z/C up-down", "1/3 up-down", "PgUp/PgDn up-down" })
+        {
+            Assert.Contains(keys, presets.Groups[1].Value, StringComparison.Ordinal);
+            Assert.Contains(keys, tip, StringComparison.Ordinal);
+        }
+    }
+
+    // Each names a button or a command by its own label.
+    [Fact]
+    public void A_text_that_names_a_button_uses_its_label()
+    {
+        Assert.Contains($"\"{EnString("str.TP.LibImportApply")}\"", EnString("str.Tip.TP.LibImportCsv"), StringComparison.Ordinal);
+        Assert.Contains(EnString("str.Tools.InjectFreezeHelperLua"), EnString("str.Tip.IP.GenerateCT"), StringComparison.Ordinal);
+        Assert.Contains($"\"{EnString("str.TP.LibExportLua")}\"", EnString("str.Tip.TP.LibExportLuaNoDll"), StringComparison.Ordinal);
+        foreach (var k in new[] { "str.Spc.CopyAddr", "str.Spc.OpenWalker" })
+            Assert.Contains(EnString(k), EnString("str.Spc.BaselineHint"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Periodic_tip_gives_the_limits_the_Timer_tag_has()
+    {
+        static PeProfileEntry At(double ms, long gaps) => new() { MeanPeriodMs = ms, GapSamples = gaps, Cv = 0.0 };
+        Assert.True(At(30_000, 3).IsPeriodic);
+        Assert.False(At(30_001, 3).IsPeriodic);
+        Assert.False(At(1_000, 2).IsPeriodic);   // three calls
+        var tip = EnString("str.Tip.LF.PeriodicOnly");
+        Assert.Contains("only after 4 calls", tip, StringComparison.Ordinal);
+        Assert.Contains("slower than 30 s is never tagged", tip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Connect_line_of_Snapshot_is_bound_to_the_connection()
+    {
+        var panel = File.ReadAllText(Repo("ui/UE5DumpUI/Views/SnapshotPanel.axaml"));
+        int at = panel.IndexOf("{StaticResource str.Snapshot.NotConnected}", StringComparison.Ordinal);
+        Assert.True(at > 0);
+        Assert.Contains("{Binding IsNotConnected}", panel[at..panel.IndexOf("/>", at, StringComparison.Ordinal)], StringComparison.Ordinal);
     }
 
     [Fact]

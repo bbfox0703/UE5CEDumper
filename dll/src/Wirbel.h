@@ -271,8 +271,9 @@ int32_t GetLast(Marker& out);
 // Teleport along the pawn's facing direction by `distance` unreal units
 // (negative = backward). horizontalOnly: move on the ground plane (forward from
 // Yaw only, Z preserved) — the natural "walk toward the NW compass bearing".
-// When false, the full 3D forward vector (including Pitch) is used, so looking
-// up/down moves the pawn up/down (fly / noclip feel). The facing comes from the
+// When false, the full 3D forward vector (including Pitch) is used: the pawn
+// ACTOR's pitch, so a pawn that tilts moves up/down, and a walking Character,
+// which stays upright while the view pitches, moves level. The facing comes from the
 // pawn's GetActorForwardVector when available, else the controller's
 // ControlRotation. outNewPose receives the resulting pose (re-read after the
 // move) so the caller can display the landed X/Y/Z/Pitch/Yaw. The pre-jump pose
