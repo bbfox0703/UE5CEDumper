@@ -45,8 +45,9 @@ builds ≤696 in
 
 Verification: each of 11 rules was taken out in turn, and a test then failed. A second program, with its own decoder and a
 different way to find what is assigned (over every script of the game at once), gives the same counts on Romancing SaGa 2
-(172,430 in 23,059 scripts) and on DQ VII Reimagined (3,771 in 1,022), both UE 4.27. 1,525 accesses to an object's own
-fields in the first became writes. No UE 5 game was run, and the two dialogs were not opened in the UI.
+(172,430 in 23,059 scripts) and on DQ VII Reimagined (3,771 in 1,022), both UE 4.27, and on FINAL FANTASY RESONANCE
+(21,409 in 3,274), UE 5.6. 1,525 accesses to an object's own fields in the first became writes. The Props dialog and the
+Script view's controls were used in the UI on the last.
 
 ## 2027-01-02 (no build change) — A C++ test that failed now and then no longer finds itself
 
