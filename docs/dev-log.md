@@ -29,6 +29,17 @@ builds ≤696 in
 
 -----
 
+## 2027-01-02 (no build change) — A C++ test that failed now and then no longer finds itself
+
+- PR 591's CI failed on one check of `genau_scan_test`, `FINDOBJECTS.03`. Nothing in the program was wrong, and the change
+  under test had no part in it. The test plays a game's image inside its own process, and the scan reads the whole image: an
+  empty container of the test program's own, with what the heap left behind it, passed for an object array. It was offered in
+  7 of 130 runs here, and the check fails when it comes before the one the test laid out.
+- The test now gives its own code and data no size in the image's headers, so a scan sees only what the test laid out. Two
+  checks that had been loosened for this are exact again, a third is stricter, and a new one (`FINDOBJECTS.12`) fails every
+  time if the hiding stops working. The value printed beside a failed check is now read after the call it describes.
+- 360 runs without a failure (60 of the whole test, 300 of the block), once under AddressSanitizer, and each block alone.
+
 ## 2027-01-02 (build 3861) — The Script view writes a temporary where it is used
 
 - **Inline temporaries**, a switch in the Script view, on by default. What a Blueprint's compiler puts into a variable of its

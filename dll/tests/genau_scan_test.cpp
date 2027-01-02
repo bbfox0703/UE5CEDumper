@@ -109,6 +109,8 @@ static void check(const std::string& label, bool cond, const std::string& got = 
     if (cond) { ++g_pass; }
     else { ++g_fail; printf("  FAIL  %s%s%s\n", label.c_str(), got.empty() ? "" : "   got: ", got.c_str()); }
 }
+// By reference: what a call in the condition leaves there is read after the call, whichever argument is worked out first.
+static void check(const std::string& label, bool cond, const char* const& got) { check(label, cond, std::string(got)); }
 static void blk(const char* name) { printf("- %s\n", name); }
 static int Said(const std::string& part) {
     return static_cast<int>(std::count_if(g_log.begin(), g_log.end(), [&](const std::string& l) { return l.find(part) != std::string::npos; }));
@@ -122,11 +124,28 @@ static uintptr_t Addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
 // Outside ASan: a scan reads the whole section, and the bytes ASan would forbid after the array are in it.
 __declspec(no_sanitize_address) __declspec(allocate(".fxcode")) static uint8_t kCode[0x8000] = { 0xCC };
 static uint8_t* const g_code = kCode;
-alignas(16) static uint8_t g_data[0x1000] = { 1 };   // initialised: in .data, the image's first writable section
+#pragma section(".fxdata", read, write)
+__declspec(allocate(".fxdata")) alignas(16) static uint8_t g_data[0x1000] = { 1 };
 
 static bool Writable(void* at, size_t size) {
     DWORD old = 0;
     return VirtualProtect(at, size, PAGE_EXECUTE_READWRITE, &old) != 0;
+}
+// A scan looks through the whole image, and this program's own containers, with what the CRT's heap left in a block, can
+// pass for an array now and then. So the image's headers give its own code and data no size, and only the game's are seen.
+static bool HideThisProgram() {
+    auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    IMAGE_SECTION_HEADER* const s = IMAGE_FIRST_SECTION(nt);
+    const size_t n = nt->FileHeader.NumberOfSections;
+    DWORD old = 0;
+    if (!VirtualProtect(s, n * sizeof *s, PAGE_READWRITE, &old)) return false;
+    int game = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!memcmp(s[i].Name, ".fxcode", 8) || !memcmp(s[i].Name, ".fxdata", 8)) ++game;
+        else if (s[i].Characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_WRITE)) s[i].Misc.VirtualSize = 0;
+    }
+    return VirtualProtect(s, n * sizeof *s, old, &old) && game == 2;
 }
 static void Wipe() {
     std::memset(g_code, 0xCC, sizeof kCode);
@@ -1143,25 +1162,18 @@ static void FindObjects() {
           && Genau::s_moduleAnchor == Addr(heap.at) && Said("Module anchor set on the HEAP") == 1, Genau::s_gobjectsMethod);
     std::vector<uintptr_t> got;
     g_log.clear();
-    // This program's own containers, with what the CRT's heap left in a block, can pass for an array now and then: only
-    // the arrays laid out here are looked at.
     const Objects second(Heap(0x100), SomeObjects());
-    const auto ours = [&] {
-        std::vector<uintptr_t> v;
-        std::copy_if(got.begin(), got.end(), std::back_inserter(v), [&](uintptr_t a) { return a == Addr(heap.at) || a == Addr(second.at); });
-        return v;
-    };
     Genau::DataScanGObjectsCandidates(got, Addr(heap.at), 64);
     check("FINDOBJECTS.04 what else was read is not described line by line", Said("ValidateGObjects: Failed at") <= 10
           && Said("validation failures were suppressed") == (Said("ValidateGObjects: Failed at") == 10), std::to_string(Said("ValidateGObjects: Failed at")));
-    check("FINDOBJECTS.05 the one to avoid is not offered", ours().empty(), std::to_string(got.size()));
+    check("FINDOBJECTS.05 the one to avoid is not offered", got.empty(), std::to_string(got.size()));
     got.clear();
     for (int i = 0; i < 3; ++i) {
         Ptr(g_data + 0x120 + i * 8, Addr(i == 1 ? heap.at : second.at));
         LeaTo(0x80 + i * 0x20, Addr(g_data + 0x120 + i * 8));
     }
     Genau::DataScanGObjectsCandidates(got, 0, 64);
-    check("FINDOBJECTS.06 each once, however many slots point to it", ours() == std::vector<uintptr_t>({ Addr(heap.at), Addr(second.at) }), std::to_string(got.size()));
+    check("FINDOBJECTS.06 each once, however many slots point to it", got == std::vector<uintptr_t>({ Addr(heap.at), Addr(second.at) }), std::to_string(got.size()));
     const uintptr_t first = got.empty() ? 0 : got[0];
     got.clear();
     Genau::DataScanGObjectsCandidates(got, 0, 1);
@@ -1174,20 +1186,24 @@ static void FindObjects() {
     check("FINDOBJECTS.09 ... and the scan says so", Genau::FindGObjects(nullptr) == 0 && Genau::s_gobjectsReport.cancelled);
     Tot::ResetPerCommand();
 
+    // One of this program's own, read by its own code: no scan of the game sees it.
+    {
+        Wipe();
+        static uint8_t* volatile s_own = nullptr;
+        const Objects own(Heap(0x100), SomeObjects());
+        s_own = own.at;
+        got.clear();
+        Genau::DataScanGObjectsCandidates(got, 0, 64);
+        check("FINDOBJECTS.12 this program's own is not seen", s_own == own.at && got.empty(), std::to_string(got.size()));
+        s_own = nullptr;
+    }
+
     // The array of this scan is what later pointers are held to, not that of one before it.
     {
         Module engine(BesideMe(kEngineDll).wstring());
         Wipe();
         const Objects inEngine(engine.data + 0x100, SomeObjects());
-        // A row this program's own code does not match: one it does is not looked for in a module.
-        const AobSignature* elsewhere = nullptr;
-        for (const AobSignature& s : Sig::GOBJECTS_PATTERNS) {
-            if (s.resolve != AobResolve::RipBoth || s.adjustment) continue;
-            g_accept = {};
-            if (Scan({ s }) == 0 && g_rep.results[0].hitCount == 0) { elsewhere = &s; break; }
-        }
-        if (!elsewhere) { printf("fixture: every row matches this program\n"); exit(2); }
-        Plant(*elsewhere, engine.code + 0x40, Addr(inEngine.at));
+        Plant(row, engine.code + 0x40, Addr(inEngine.at));
         Genau::SetModuleAnchor(Addr(at));
         check("FINDOBJECTS.10 an array found in the exe by an earlier scan does not refuse one in a module", Genau::FindGObjects(nullptr) == Addr(inEngine.at)
               && Genau::s_moduleAnchor == Addr(inEngine.at), Hex(Genau::s_moduleAnchor));
@@ -1950,13 +1966,12 @@ static void Everything() {
     g_hints.userOverrideVersion = 419;
     check("EVERYTHING.29 and nothing is said of them where they are not looked for", g.Run() && !g.out.SparseDelegates && !g.out.sparseDelegatesPatternId && !g.out.sparseDelegatesScanAddr);
 
-    // Nothing of the game's to be found (this program's own data holds a name pool of the test's and slots a world row of
-    // the table matches); and an object array whose objects are laid out as no engine lays them out.
+    // Nothing to be found; and an object array whose objects are laid out as no engine lays them out.
     Aura::Init(0);
     std::memset(g_code, 0xCC, sizeof kCode);
     std::memset(g_data, 0, sizeof g_data);
     with(505);
-    check("EVERYTHING.30 nothing", g.Run() && !g.out.GObjects && g.out.GNames != Addr(g.names) && g.out.GWorld != Addr(g.worldSlot)
+    check("EVERYTHING.30 nothing", g.Run() && !g.out.GObjects && !g.out.GNames && !g.out.GWorld
           && !g.out.bUObjectHeadShifted && !strcmp(g.out.gobjectsMethod, "not_found") && g_saved.size() == 1, Hex(g.out.GObjects));
     Objects odd(g.objects, {});
     for (int i = 0; i < 4; ++i) {
@@ -2423,14 +2438,13 @@ int main(int argc, char** argv) {
     }
 #endif
     if (!Writable(g_code, sizeof kCode)) { printf("fixture: the code cannot be written\n"); return 2; }
+    if (!HideThisProgram()) { printf("fixture: the image's sections are not as expected\n"); return 2; }
     Wipe();
     struct Block { const char* name; void (*run)(); };
     static const Block kBlocks[] = {
         { "rows", Rows }, { "sections", Sections }, { "order", Order }, { "hints", Hints }, { "cap", Cap }, { "throttle", Throttle }, { "modules", Modules },
         { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
         { "encrypted", Encrypted },
-        // The order matters: these and the searches for names above look through this program's own data too. The names the
-        // objects share are a pool there from the first object on, and the caches of the core files hold objects later.
         { "static", StaticArrays }, { "arrays", Arrays }, { "findobjects", FindObjects }, { "sweep", Sweep }, { "callees", Callees },
         { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
